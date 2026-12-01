@@ -6,7 +6,7 @@
 > 规矩（2026-12-01 维护者定）：**改完就更新，更新就提交**。
 > 对话可能丢失，但 git 里的记录不会 —— 所以状态必须落在仓库里，不能只存在对话上下文里。
 
-**最后更新**：2026-12-01 16:30（r66 出包）
+**最后更新**：2026-12-01 18:20（bug 修复对话：日志导出脚本重写；r66 已提交）
 
 ---
 
@@ -14,8 +14,8 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 HEAD | `8d91a98`（r64）+ **r65、r66 尚未提交** |
-| 工作区状态 | ⚠️ 未提交改动较多，见第三节 |
+| 仓库 HEAD | `f3f9ca1`（r66：含 r65+r66 全部代码与文档） |
+| 工作区状态 | 干净（除本对话正在改的日志脚本/docs） |
 | 当前版本 | `2.4.5.66` / `versionCode 240500066` / 徽章 `r66` |
 | 最新产物 | `entry/build/default/outputs/default/entry-default-signed.hap`<br>196,721,393 B · MD5 `b8728467a4e1b61dae3e7a5ce849b938` |
 | 产物状态 | ✅ `verify-hap` 全绿 · ⏳ **待真机验证** |
@@ -33,12 +33,12 @@
 > `STATUS.md` 只在"状态确实变了"时改（改之前重读一遍，避免覆盖别人的更新），
 > `CHANGELOG.md` 按轮次追加、不重排。
 
-## 三、当前未提交的改动（重要）
+## 三、未提交改动的处理规则
 
-r65 与 r66 都还没进 git。提交前**必须**先处理这两点：
+> r65/r66 已于 2026-12-01 提交进 `f3f9ca1`。以下是**每次提交前**都要注意的：
 
-1. **`build-profile.json5` 含本机真实签名口令与路径**（不是占位符）。直接 `git add -A`
-   会把签名物料提交上去。提交前先 `git checkout -- build-profile.json5`。
+1. **`build-profile.json5` 可能含本机真实签名口令与路径**（构建脚本会把占位符替换成本机值）。
+   提交前先 `git checkout -- build-profile.json5`，再 `git status --short` 确认。
 2. 上游基线不是 tag `v2.4.5`，是提交 `e17aed07`，见 [worklog/upstream.md](worklog/upstream.md)。
 
 ## 四、已经做完的
@@ -62,8 +62,9 @@ r65 与 r66 都还没进 git。提交前**必须**先处理这两点：
 
 1. **r66 真机验证**（清单见 [testplans/r66.md](testplans/r66.md)）——8 项，重点是
    托盘文件夹按钮、下载页右键「在文件夹中显示」、出错态仍为重试。
-2. **把 r65 + r66 提交并推送**（先还原 `build-profile.json5`），推 `origin` + `gitcode`。
-3. **提交后打 tag** `v0.2.0-harmonyos`，与现有 `v0.1.x` 对齐。
+2. **跟随系统颜色模式问题**（维护者 2026-12-01 反馈，尚未定性）——
+   先用新日志脚本按 [worklog/bugfix.md](worklog/bugfix.md) 的步骤取证，再改代码。
+3. **打 tag** `v0.2.0-harmonyos`，与现有 `v0.1.x` 对齐。
 
 ### 中优先级
 
@@ -98,4 +99,7 @@ r65 与 r66 都还没进 git。提交前**必须**先处理这两点：
 | 文件动作没反应 | `arkts-diag.log` 搜 `action url=motrix-action://`；hilog 搜 `MOTRIX-FILE` |
 | 深链没反应 | `ability-diag.log` 的 `deep link (…)`、`node-output.log` 的 `深链磁力链` |
 
-日志导出：`sh scripts/gather-logs.sh <输出目录>`（**必须在用户自己的系统终端跑**）。
+日志导出：`sh scripts/gather-logs.sh`（**必须在用户自己的系统终端跑**）。
+- 事后抓 → `logs/export-<时间戳>/`；要抓整段会话用 `--start` → 复现 → `--stop`（hilog 缓冲只有 ~10 秒）。
+- 颜色模式/主题问题先看导出目录里的 `theme-trace.txt`。
+- 改过脚本后跑 `node scripts/check-gather-logs.mjs` 门禁。

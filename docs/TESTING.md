@@ -31,16 +31,38 @@ $HDC uninstall com.lyldeer.motrix     # 卸载（clean install 测试用）
 └── motrix/              # 业务数据：settings.json / motrix.db / tray-state.json / deeplink-cmd.jsonl …
 ```
 
-拉取方式（用户终端）：
+拉取方式（**用户自己在系统终端跑**，沙箱内 hdc 连不上设备）：
 
 ```sh
-F=/data/app/el2/100/base/com.lyldeer.motrix/haps/entry/files
-$HDC file recv $F/node-output.log ./node-output.log
-$HDC file recv $F/ability-diag.log ./ability-diag.log
-$HDC file recv $F/arkts-diag.log ./arkts-diag.log
+cd codes/MotrixOHOS
+
+# ① 事后抓（只能拿到 hilog 环形缓冲最后 ~10 秒，适合刚复现完马上抓）
+sh scripts/gather-logs.sh                 # → logs/export-<时间戳>/ + 同名 .tar.gz
+
+# ② 抓一整段会话（复现「切主题没反应」「偶发卡顿」这类必须用这个）
+sh scripts/gather-logs.sh --start         # 开始后台流式抓 hilog
+#   … 正常用 Motrix 复现问题 …
+sh scripts/gather-logs.sh --stop          # 停止 + 打包
+
+# ③ 显式指定 hdc / 输出目录 / 连活凭据（默认脱敏）
+HDC=/path/to/hdc sh scripts/gather-logs.sh /path/to/out
+sh scripts/gather-logs.sh --include-credentials   # ⚠ 仅自己用，会把 token/cookie/密码原样带上
 ```
 
-> 复制不出来时用 `hdc shell "cat $F/xxx.log"` 重定向保存；`*.dev.json` 是 0666，`host-ready.json` 是 0600。
+导出的 `logs/export-*/` 里：
+
+| 文件 | 用途 |
+|---|---|
+| `theme-trace.txt` | **深浅色/跟随系统问题先看这个**（settings 外观值 + 各日志里的 colorMode 行） |
+| `hilog-app.txt` | hilog 里本应用相关的行（全量 `hilog-full.txt` 噪音太多） |
+| `boot-stage.json` / `node-output.log` | 启动耗时、宿主/server/引擎 |
+| `ability-diag.log` / `arkts-diag.log` | 壳层（窗口/托盘/深链）与 Web 注入层（主题/语言/拖拽） |
+| `manifest.txt` / `processes.txt` / `device-info.txt` | 目录清单、进程、设备与版本 |
+| `_hdc-errors.txt` | 有 [skip] 时看这里，区分"没权限/路径错/参数不支持" |
+
+> 脚本默认把 `host-ready*.json` 的 token/cookie 与 `settings.json` 的代理密码打码；
+> 需要原始值时显式 `--include-credentials`。
+> 改过脚本后跑一次门禁：`node scripts/check-gather-logs.mjs`（30 项静态检查，不连设备）。
 
 ## 3. 常用触发命令
 
