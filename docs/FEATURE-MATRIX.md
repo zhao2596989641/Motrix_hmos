@@ -131,7 +131,7 @@ r33~r35 又把「托盘面板改成 Clash 风格（玻璃 + 网速图 + 任务�
 | D2 | debug 凭据导出（`host-ready.dev.json`，自动化验收通道） | ✅ | 仅 debug 生成 |
 | D3 | 冷启动耗时（当前 2.5~3.8s） | ⏸ | 待项目作者给的优化方向 |
 | D4 | HAP 体积（203MB，其中 libnode 126MB 未压缩） | ⏸ | 发布前决策（换精简 Node / HNP 已死路 / 压缩） |
-| D5 | 删除废弃 HNP 方案（`entry/hnp` 4.9MB + `scripts/build-hnp.sh`） | ❌ | 清理项 |
+| D5 | 删除废弃 HNP 方案（`entry/hnp` + `scripts/build-hnp.sh` + `fix-hnp-attrs.py`） | ✅ | **r65 已删**（含 `build/hnp`、`.tmp-wire-cli-r63.cjs`） |
 | D6 | 评估去掉 `resfile/app/bin/*`（11.6MB，仅本地 repro 兜底） | ❌ | 清理项，需与三处触点同步 |
 | D7 | release 签名（AppCert）+ 签名物料泛化 | ❌ | `scripts/sign-elf-appcert.mjs` 已预留，未换 release 物料 |
 | D8 | versionCode 递增策略 / 版本号后缀 | ❌ | 现固定 `1000000` + `2.4.5.0`；debug 覆盖安装够用，发布前要定 |

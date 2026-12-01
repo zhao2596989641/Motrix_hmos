@@ -3,6 +3,34 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r66 · 托盘「打开文件位置」+ 修复「在文件夹中显示」（2026-12-01）
+
+> 维护者两件事：① 托盘面板完成态的「重新下载」不实用，换成「打开文件位置」；
+> ② 下载页右键的「打开文件夹」在鸿蒙上一直没适配好。顺带要求图标一律用华为官方。
+> r65（窗口冷启动居中 + 34 项审查修复）经维护者真机验证通过，本轮在其之上。
+
+- **托盘按钮语义**（`TrayPanel.ets` + `TrayBridge.ets`）：新增 `isTaskCompleted()`，
+  把"完成"从"终结"里拆出来 —— 完成/做种 → **打开文件位置**（`sys.symbol.arrow_right_folder_fill`）；
+  出错/已移除仍给重试（`arrow_clockwise`）；运行中暂停、暂停中继续。
+  原先四种终结态共用一个重试按钮，完成态那个确实不实用：文件本来就在硬盘上。
+- **托盘行补路径**（`scripts/host/main.mjs`）：`summarizeTasks()` 新增
+  `finalPath` / `diskPath` / `saveDir` 三个字段。面板按这个顺序取第一个非空的。
+  优先 `finalPath` 是因为完成时 `.motrix` 半成品会被 rename，`diskPath` 可能已清空。
+- **「在文件夹中显示」真因**：旧实现拼 `file://${encodeURI(path)}`，而鸿蒙的 file URI 是
+  **`file://<bundleName>/<path>`** —— 少属主包名 ⇒ 文件管理器解析失败 ⇒ `startAbility`
+  静默失败 ⇒ 用户看到"点了没反应"。渲染层还雪上加霜：`revealTaskFolder()` 和
+  `canRevealTaskFolder()` 都只认 `diskPath`，完成态 `diskPath` 为空 ⇒ **菜单项直接不渲染**。
+- **修法**：新增 `entry/src/main/ets/runtime/FileReveal.ets` 统一实现，导出 `RevealHost`
+  接口屏蔽两种 context（主窗口 `UIAbilityContext` / 托盘 `UIExtensionContext`）。
+  URI 优先 `fileUri.getUriFromPath()`，失败按官方格式手拼（包名从 `bundleManager` 查）；
+  拉起走三条通道降级：`openLink('filemanager://openDirectory')` →
+  显式 want(`MainAbility` + `parameters.fileUri`) → 隐式 viewData。全失败才 toast。
+  渲染层改取 `finalPath || diskPath`（`open-task-file.ts`、`task-actions.ts`）。
+- **图标**：`sys.symbol` 官方库在 SDK 里就有（`ets-loader/sysResource.js`，共 4042 个），
+  本轮 5 个图标全部核对存在，**不需要外部 SVG**。系统托盘那张单色图另算，保持现状。
+- 版本 `2.4.5.66` / `240500066`；徽章 `HarmonyOS Port r66`；
+  产物 MD5 `b8728467a4e1b61dae3e7a5ce849b938`，`verify-hap` 全绿。
+
 ## r64 · FFmpeg 适配：随包最小构建（2026-11-27）
 
 > 上游托管安装只支持 darwin/linux/win32，鸿蒙恒 `unsupported`；brew 方案要拉 15 个依赖。

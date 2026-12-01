@@ -6,6 +6,8 @@
 
 | 轮次 | HAP 体积 | MD5 | 结果 | 说明 |
 |---|---|---|---|---|
+| [r66](r66.md) | 196,721,393 B | `b8728467a4e1b61dae3e7a5ce849b938` | ⏳ 待真机验证 | **托盘「打开文件位置」+ 修复下载页「在文件夹中显示」**：完成态按钮改语义；file URI 补属主包名，三条通道降级拉起文件管理器 |
+| [r65](r65.md) | 196,699,225 B | `fa0cb206397a88e61ba66dd85164d680` | ✅ 维护者已真机验证 | 审查报告 34 项全修 + 窗口改为冷启动居中（`HANDOVER-r65`） |
 | [r64](r64.md) | 196,631,434 B | `c6710dba96c7a4dbfeb6d995ed2f13cf` | ⏳ 待真机验证 | **FFmpeg 适配**：自建最小 7.1（LGPL，4.3 MB）随包，经 `executableBinaryPaths` 落地，本机实测 remux/probe 通过 |
 | [r63](r63.md) | 192,297,011 B | `68f8c70eb482268a8770c77f42b5cdd8` | ✅ 真机：一键安装 `@motrix/cli` 成功，终端 `motrix --version` → 0.5.0 | **CLI 直接安装打通**：`CUSTOM_SANDBOX` 换域后 exec 全通；CliToolService 进 core，设置页可一键装 `@motrix/cli` |
 | [r62](r62.md) | 192,280,628 B | `b0292cf792f4a1ae939bf0c3e7694bbc` | ✅ 结论：`CUSTOM_SANDBOX` 换到 `develop_tools_debug_hap` 域，exec/符号链接全通、数据目录未搬 | **CUSTOM_SANDBOX ACL 已下发**（自动签名直接批）→ 验动态沙箱是否生效 + 自签 ELF 能否 exec |

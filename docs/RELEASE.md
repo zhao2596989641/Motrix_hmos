@@ -10,7 +10,7 @@
 - [ ] 签名物料（`.p12 / .cer / .p7b`）填进 `build-profile.json5` 的 `signingConfigs.material`（**别提交**）
 - [ ] `AppScope/app.json5` 的版本号（方案已定，r47 起执行）：
       `versionCode = 上游 2405 + 占位 00 + 轮次三位`（r47 = `240500047`），
-      `versionName = 2.4.5.<轮次>`（r47 = `2.4.5.47`）；轮次到三位数后占位让一位（r101 → `24050101`）
+      `versionName = 2.4.5.<轮次>`（r47 = `2.4.5.47`）；轮次固定占末三位，r999 以内都是 9 位（r101 → `240500101`）。**不要把轮次位让出去**：`24050101` 比 r99 的 `240500099` 小，会被系统判为降级
 - [ ] 出包后跑 `node scripts/verify-hap.mjs`（签名/原生件/后缀/版本号/渲染层一次校验）
 - [ ] 若换了包名：`module.json5` 的 `executableBinaryPaths`、`build-profile.json5` 的 `bundleName`、
       以及签名 profile 都要同步（p7b 绑 bundleName，旧物料直接作废）

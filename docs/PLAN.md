@@ -1,6 +1,9 @@
-# Motrix 鸿蒙移植 · 工作计划与工作日志（活文档）
+# Motrix 鸿蒙移植 · 路线与里程碑
 
-> **这是本项目的"总览页"**：当前状态、轮次日志、下一步、待决策都在这。
+> **本文件只放长期内容**：路线、里程碑、技术决策、风险。
+> 易变的"当前状态 / 待办 / 未提交改动"在 **[STATUS.md](STATUS.md)**（先读那个）；
+> 按对话分工的过程日志在 [worklog/](worklog/)；协作规矩见 [LOGGING.md](LOGGING.md)。
+>
 > 细节分别见 [CHANGELOG](CHANGELOG.md)（每轮改了什么）、[FEATURE-MATRIX](FEATURE-MATRIX.md)（逐项能力清单）、
 > [BUILD](BUILD.md)（出包）、[RUNTIME](RUNTIME.md)（原生运行时）、[RELEASE](RELEASE.md) / [TESTING](TESTING.md)。
 >

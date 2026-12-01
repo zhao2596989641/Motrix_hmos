@@ -1,0 +1,133 @@
+# worklog · 上游功能跟进
+
+> 本文件只记**上游跟进对话**的工作。只追加，不重排历史。
+> 格式：`## YYYY-MM-DD · 标题`，每条写「做了什么 / 结论 / 证据 / 下一步」。
+
+---
+
+## 2026-11-29 · 接手：摸清项目与上游基线
+
+**背景**：上一个对话上下文丢失，重新开局。本轮只熟悉项目、不写代码。
+
+### 摸清的事实
+
+| 项 | 结论 |
+|---|---|
+| 仓库 HEAD | `8d91a98`（r64 文档），已推 github + gitcode |
+| 工作区 | 63 个 r65 改动**未提交**（+1776 / −434） |
+| r65 产物 | 196,699,225 B，MD5 `fa0cb206397a88e61ba66dd85164d680` |
+| 端侧 git | PATH 里的 `git` 是坏的（Alpine shim，execve 被拒）；用 harmonybrew 的 2.55.0 可正常工作 |
+
+**git 可用命令**（重要，别再用错）：
+
+```sh
+export HOME=/storage/Users/currentUser
+GIT=/storage/Users/currentUser/.harmonybrew/bin/git
+"$GIT" -C codes/MotrixOHOS status
+```
+
+### 上游基线核对（关键结论）
+
+文档一直说"vendor 是 Motrix Turbo 2.4.5 快照"，但**实际基线不是 tag `v2.4.5`**。
+用文件哈希逐字节核对后确认：vendor 里未打补丁的源码与上游提交 **`e17aed07`**
+（2026-11-23，`feat(downloads): remember or choose the opening view (#2543)`）一致。
+
+也就是说：**当前基线 = 2.4.5 发布后 + #2543**（#2543 其实是 2.4.6 的功能，先落地了）。
+
+### 上游状态
+
+| 版本 | 日期 | 提交 |
+|---|---|---|
+| v2.4.5 | 2026-11-20 | 当前基线（+ #2543） |
+| v2.4.6 | 2026-11-26 | |
+| v2.4.7 | 2026-11-26 | 主要是依赖升级 |
+| **v2.4.8** | **2026-11-27** | `cb8b96e` **当前最新 release** |
+| main | 2026-11-28 | `4fec575a`（Synology 修复，未发布） |
+
+从真实基线 `e17aed07` 到 `v2.4.8`：**18 个提交 / 124 个文件**。
+
+### 冲突面评估
+
+上游改的 124 个文件里，与我们的移植补丁**重叠的只有 32 个**：
+
+- 26 个语言文件（`src/shared/locales/*.json`）—— 纯增量，好合；
+- `package.json`、`src/core/engine/aria2/aria2-process-manager.ts`、
+  `src/core/engine/engine-supervisor.ts`、`src/main/index.ts`、
+  `src/main/ipc/commands.ts`、`src/server/index.ts` —— 需要逐行看。
+
+上游**新增**的生产模块只有 3 个（可整块 cherry-pick）：
+
+- `src/core/fs/canonicalize-save-dir.ts`
+- `src/core/task/direct-magnet-identity.ts`
+- `src/core/torrent/magnet-follow-reconciler.ts`
+
+### 上游变更对鸿蒙端的影响分级
+
+| 优先级 | 变更 | 说明 |
+|---|---|---|
+| P0 | aria2 `motrix.25` → `motrix.27` | 直接换 `linux-arm64` 资产（4.87 MB，静态 PIE、无 `DT_NEEDED`），应用证书签名后真机验 |
+| P0 | HTTP 关闭 gzip，恢复 Content-Length 与断点续传 | `aria2-config-builder.ts` / `aria2-adapter.ts` 改 `http-accept-gzip=false` |
+| P0 | 不可达路由自动 DNS 回退（2.4.8） | 新增 `dns-fallback` 逻辑，鸿蒙双栈网络很可能踩到 |
+| P0 | 直连磁力保存目录 + `followedBy` 接力 | 新增两个模块，`create-task-handler.ts` 有实质改动 |
+| P1 | BT 默认端口 6881 → 21301/26701 + `BtPortBindFailed` | 带设置迁移 v13→v14，必须测升级路径 |
+| P1 | 符号链接 `saveDir` 规范化、媒体临时目录清理、启动探针重试、日志轮转 | 逐个评估 |
+| P2 | 依赖升级 / macOS SMB / Synology DSM / Electron | 大多可跳过，别盲目跟 |
+
+**注意**：`canonicalize-save-dir` 上游只接在 Electron main（`src/main/index.ts`），
+端侧跑的是 server，需要自己接线验证。
+
+### 版本号影响
+
+若下一轮同步到 2.4.8，按现有方案应升到 `versionCode 240800066` / `versionName 2.4.8.66`
+（轮次位规则不变），同时改 README 与 `docs/RELEASE.md` 里"上游 2405"的口径。
+
+### 当时建议的下一步（后来被 r66 插队）
+
+1. r66：只补文档 + 提交/推送 r65；
+2. 验完 r65 后 r67：同步上游 2.4.8。
+
+**维护者 2026-12-01 决定：先不同步上游**，改做托盘按钮与文件管理器修复（见下一条）。
+
+---
+
+## 2026-12-01 · 文档规矩落地 + r66 插队
+
+**背景**：维护者定了新规矩 —— 为防止对话丢失，工作状态必须写进 `docs/` 并提交到 git；
+同时插了一个小需求（托盘按钮 + 修复"打开文件夹"）。
+
+### 落地的文档体系
+
+| 文件 | 作用 |
+|---|---|
+| [STATUS.md](../STATUS.md) | 唯一权威"当前状态"：基线、未提交改动、已做/未做、排障入口 |
+| [worklog/upstream.md](upstream.md) | 本对话日志（就在本文件） |
+| [worklog/bugfix.md](bugfix.md) / [worklog/main.md](main.md) | 其它对话的日志 |
+
+写文件纪律：各对话只追加自己的 worklog；`STATUS.md` 改前重读；
+`CHANGELOG.md` 按轮次追加不重排。
+
+### 修正了旧文档的一处错误
+
+`docs/UPSTREAM-PATCHES.md` 只列了约 20 个文件，实际与上游快照不同的源文件有 **88 个**
+（32 个带「鸿蒙」标记、56 个没有）。56 个未标记里绝大多数是**测试文件**和
+`src/core/cli/**`（r63 从 `src/main/cli/` 挪过来的整套），不算漏记，
+但 `UPSTREAM-PATCHES.md` 的覆盖面需要后续补齐。
+
+### r66 插队说明
+
+维护者真机验证 r65 通过后，要求先做两件小事，上游同步顺延：
+
+1. 托盘面板完成态的「重新下载」改成「打开文件位置」；
+2. 修复下载页右键「打开文件夹」在鸿蒙上没适配的问题。
+
+本轮（r66）由主线实施，上游侧只做记录。详见 [testplans/r66.md](../testplans/r66.md)。
+
+**顺带确认的一条事实（对后续有用）**：`sys.symbol` 官方图标库在 SDK 里就有，
+共 4042 个，定义于
+`<CLT>/sdk/default/openharmony/ets/build-tools/ets-loader/sysResource.js`。
+以后要查某个图标存不存在，直接在这个文件里 grep，不用来回问维护者。
+
+### 下一步
+
+- 等 r66 真机验证结果；
+- 再讨论上游 2.4.8 同步（建议单独一轮，不要和界面改动混在一起）。
