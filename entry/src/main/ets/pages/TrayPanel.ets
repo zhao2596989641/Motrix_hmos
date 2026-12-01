@@ -80,8 +80,12 @@ class TrayPalette {
   font3: string = '#7AFFFFFF';
   brand: string = '#317AF7';
   onBrand: string = '#FFFFFF';
-  up: string = '#ED6F21';
-  down: string = '#317AF7';
+  // 速度图折线：与主界面仪表板/传输图一致（globals.css 的 --chart-1/--chart-2 深色档）
+  //   下载 --chart-1 = hsl(193 83% 55%) → #2DC2EB（青蓝）
+  //   上传 --chart-2 = hsl(243 92% 72%) → #7C76F9（蓝紫）
+  // 原来是 #317AF7 / #ED6F21（蓝/橙），和主界面对不上。
+  up: string = '#7C76F9';
+  down: string = '#2DC2EB';
   ok: string = '#5BA854';
   err: string = '#E84026';
   grid: string = '#26FFFFFF';
@@ -133,8 +137,9 @@ class TrayPalette {
     this.font3 = '#75000000';
     this.brand = '#0A59F7';
     this.onBrand = '#FFFFFF';
-    this.up = '#ED6F21';
-    this.down = '#0A59F7';
+    // 浅色档：--chart-1 = hsl(193 83% 50%) → #16BBE9；--chart-2 = hsl(243 96% 66%) → #5D55FC
+    this.up = '#5D55FC';
+    this.down = '#16BBE9';
     this.ok = '#64BB5C';
     this.err = '#E84026';
     this.grid = '#1F000000';
@@ -390,8 +395,10 @@ struct TrayPanel {
         ctx.lineTo(left, top + innerH);
         ctx.closePath();
         const gradient = ctx.createLinearGradient(0, top, 0, top + innerH);
-        gradient.addColorStop(0, pal.dark ? 'rgba(49,122,247,0.34)' : 'rgba(10,89,247,0.30)');
-        gradient.addColorStop(1, pal.dark ? 'rgba(49,122,247,0.02)' : 'rgba(10,89,247,0.02)');
+        // 面积渐变用同一支下载色（深色 #2DC2EB / 浅色 #16BBE9）的透明度变体，
+        // 与主界面 SpeedTile/TransferTile 的 --color-down-fill 观感一致。
+        gradient.addColorStop(0, pal.dark ? 'rgba(45,194,235,0.34)' : 'rgba(22,187,233,0.30)');
+        gradient.addColorStop(1, pal.dark ? 'rgba(45,194,235,0.02)' : 'rgba(22,187,233,0.02)');
         ctx.fillStyle = gradient;
         ctx.fill();
 

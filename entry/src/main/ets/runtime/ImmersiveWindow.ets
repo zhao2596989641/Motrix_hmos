@@ -113,19 +113,19 @@ export class ImmersiveWindow {
       hilog.debug(DOMAIN, TAG, 'setWindowDecorHeight ignored: %{public}s', err.message);
     }
 
-    // ④ 把系统三键刷成深色（方案 5a 的核心：保留三键，只换配色）
-    if (dark) {
-      try {
-        mainWindow.setDecorButtonStyle({
-          colorMode: ConfigurationConstant.ColorMode.COLOR_MODE_DARK,
-        });
-        hilog.info(DOMAIN, TAG, 'decor buttons switched to dark style');
-      } catch (error) {
-        const err = error as BusinessError;
-        hilog.debug(DOMAIN, TAG, 'setDecorButtonStyle ignored: %{public}d %{public}s',
-          err.code, err.message);
-      }
-    }
+    // ④ 把系统三键刷成与当前主题匹配的配色（方案 5a 的核心：保留三键，只换配色）
+    //
+    // 语义（SDK @ohos.window.d.ts DecorButtonStyle.colorMode）：
+    //   "Buttons automatically adapt to light colors in dark mode and to dark colors in light mode."
+    //   ⇒ COLOR_MODE_DARK = 告诉系统"当前是深色底"，三键自动用**浅色**；
+    //     COLOR_MODE_LIGHT = 浅色底，三键用**深色**。
+    //
+    // ★ r68：**两种模式都要显式设**，不能只在 dark 时设。
+    //   原来 light 分支什么都不做（指望系统自动匹配），但隐藏 decor 之后系统不会跟着
+    //   运行期的深浅色切换重刷三键 —— 深色底上仍是深色键 = 看不见。
+    //   而且这里只负责冷启动，运行期切换由 EntryAbility.publishColorMode 调
+    //   applyButtonColorMode 补刷（见那里注释）。
+    this.applyButtonColorMode(dark);
 
     // ⑤ 关掉"拖标题栏移动"（自绘标题栏自己用 startMoving）
     try {
@@ -255,8 +255,11 @@ export class ImmersiveWindow {
           ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
           : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT,
       });
+      hilog.info(DOMAIN, TAG, 'decor buttons colorMode -> %{public}s', dark ? 'dark-bg(light buttons)' : 'light-bg(dark buttons)');
     } catch (error) {
-      // 忽略：部分窗口状态不支持
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'setDecorButtonStyle(%{public}s) failed: %{public}d %{public}s',
+        dark ? 'dark' : 'light', err.code, err.message);
     }
   }
 

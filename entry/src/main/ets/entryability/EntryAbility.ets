@@ -237,16 +237,17 @@ export default class EntryAbility extends UIAbility {
 
   private publishColorMode(mode: ConfigurationConstant.ColorMode): void {
     const code = mode as number;
-    if (code === (ConfigurationConstant.ColorMode.COLOR_MODE_DARK as number)) {
+    if (code === (ConfigurationConstant.ColorMode.COLOR_MODE_DARK as number)
+      || code === (ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT as number)) {
+      const dark = code === (ConfigurationConstant.ColorMode.COLOR_MODE_DARK as number);
       this.lastKnownColorModeCode = code;
-      AppStorage.setOrCreate('motrix.systemColorMode', 'dark');
+      AppStorage.setOrCreate('motrix.systemColorMode', dark ? 'dark' : 'light');
       AppStorage.setOrCreate('motrix.systemColorModeCode', code);
-      return;
-    }
-    if (code === (ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT as number)) {
-      this.lastKnownColorModeCode = code;
-      AppStorage.setOrCreate('motrix.systemColorMode', 'light');
-      AppStorage.setOrCreate('motrix.systemColorModeCode', code);
+      // ★ r68：运行期切系统深浅色时，**原生窗口底色与三键配色**也要跟着刷。
+      //   原来这里只写 AppStorage（Web UI 会跟随），但窗口底色/三键一直停在
+      //   冷启动 applyImmersiveWindow 时的配色 ⇒ 深色底上仍是深色三键 = 看不见，
+      //   浅色底上仍是浅色三键 = 也看不见。applyWindowBackground 同时做两件事。
+      this.applyWindowBackground(dark);
       return;
     }
     // NOT_SET：跟随系统但拿不到具体值 —— 保留上一次已知值，别覆盖成空
@@ -396,6 +397,8 @@ export default class EntryAbility extends UIAbility {
       win.showWindow().then(() => {
         this.hiddenToTray = false;
         this.diag('main window shown');
+        // r68：隐藏期间如果系统切过深浅色，这里补刷一次原生外观
+        this.reapplyWindowAppearance();
         win.restore().catch((error: BusinessError) => {
           this.diag(`restore after showWindow failed: ${error.message}`);
         });
@@ -639,6 +642,25 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
+    // r68：窗口重新回到前台时，按最近一次已知的系统色重刷原生窗口底色与三键配色。
+    // 场景：收进托盘期间系统换了深浅色（onColorModeUpdated 会到，但窗口可能不刷），
+    // 或者 setDecorButtonStyle 在隐藏态调用失败 —— 回到前台再补一次，成本可忽略。
+    this.reapplyWindowAppearance();
+  }
+
+  /**
+   * 按「最近一次已知的系统颜色模式」重刷原生窗口底色 + 三键配色（r68）。
+   *
+   * 只认 lastKnownColorModeCode（由 publishColorMode / publishSystemAppearance 维护）；
+   * 还没拿到过具体值（-999/NOT_SET）时什么都不做，避免把浅色键刷到深色底上。
+   */
+  private reapplyWindowAppearance(): void {
+    const code = this.lastKnownColorModeCode;
+    if (code === (ConfigurationConstant.ColorMode.COLOR_MODE_DARK as number)) {
+      this.applyWindowBackground(true);
+    } else if (code === (ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT as number)) {
+      this.applyWindowBackground(false);
+    }
   }
 
   /** 应用已在运行时又被拉起（桌面图标再点 / 托盘点击）→ 把窗口带到前台 */
