@@ -174,3 +174,34 @@
 **产物**：r68（`2.4.5.68` / `240500068`），`verify-hap` 全绿。
 **待维护者真机验证**：① 深/浅两种主题下三键都清晰；② 藏托盘期间换色、唤回后三键正确；
 ③ 托盘面板折线为青蓝/蓝紫且与主界面一致；④ r67 的跟随系统回归。
+
+---
+
+## 2026-12-01 · r69：托盘点「打开文件位置」不再顺带弹主窗口
+
+**现象**（维护者）：关掉主窗口只留托盘时，点托盘面板的「打开文件位置」图标，
+主窗口会先弹出来，然后才打开文件夹。
+
+**定位**（日志 + 代码，5 分钟）：
+- 导出日志 `logs/export-20261201-211501/ability-diag.log` 里每次点击都成对出现
+  `tray event: com.lyldeer.motrix.tray.open` → `main window shown`
+  （21:13:45 / 21:14:04 / 21:14:10 / 21:14:17 / 21:14:21 / 21:14:45）；
+- 代码里 `TrayPanel.openTaskLocation()` 成功分支调 `this.publishOpen()` —— 这个事件的语义
+  是「把主窗口拉到前台」（`EntryAbility.setupTrayEvents` 收到就 `restoreMainWindow()`）。
+  当初借它是为了"顺手收起面板"，实际变成"顺带开主窗口"。
+
+**修法**：面板是浮层，收起只该结束**自己的扩展会话** ——
+新增 `dismissPanel(context)` → `UIExtensionContext.terminateSelf()`（SDK：销毁本
+UIExtensionAbility 并关闭其窗口，不触碰主窗口）；成功分支改调它。
+「打开 Motrix」按钮保持原样（`publishOpen` 的语义本来就是这个）。
+
+**回归门禁**：新增 `scripts/check-tray-behaviors.mjs`（6 项）：
+`openTaskLocation` 不许出现 `publishOpen`、成功分支必须 `dismissPanel`、
+`dismissPanel` 必须用 `terminateSelf`、`publishOpen` 仍保留。
+做了负向验证（把成功分支改回 `publishOpen` → 必红；注释里出现关键字不会误报，已按行剔除注释）。
+
+**顺带观察**：这次导出（21:15）是事后 dump，`hilog-app.txt` 只有 25 行、
+没有 `MOTRIX-TRAYPANEL` 行—— hilog 环形缓冲已把操作时段冲掉了。
+下次抓交互类问题建议 `--start` → 操作 → `--stop`（脚本用法已写在 TESTING.md）。
+
+**产物**：r69（`2.4.5.69` / `240500069`），`verify-hap` 全绿，待真机验证。

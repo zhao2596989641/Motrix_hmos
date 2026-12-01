@@ -3,6 +3,24 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r69 · 托盘点「打开文件位置」不再顺带弹出主窗口（2026-12-01）
+
+> 维护者反馈：关掉主窗口只留托盘时，点托盘面板的「打开文件位置」，
+> **主窗口会先弹出来**，然后才打开文件管理器。
+
+- **根因**：`TrayPanel.openTaskLocation()` 在定位成功后调用 `this.publishOpen()`——
+  而该事件（`com.lyldeer.motrix.tray.open`）的语义是**把主窗口拉到前台**
+  （`EntryAbility.setupTrayEvents` 收到就 `restoreMainWindow()`）。
+  当时借它是为了"顺手收起面板"，结果变成"顺带开主窗口"。
+  真机日志可证：21:13:45 / 21:14:04 / 21:14:10 / 21:14:17 / 21:14:21 / 21:14:45
+  每次点按钮都紧跟一条 `tray event: com.lyldeer.motrix.tray.open` + `main window shown`。
+- **修法**：面板是浮层，收起它只该结束**自己的扩展会话**，不碰主窗口 ——
+  新增 `dismissPanel(context)`，调 `UIExtensionContext.terminateSelf()`
+  （SDK 原文：Destroys this UIExtensionAbility and closes the corresponding window）；
+  定位成功后改调它，失败只记日志不影响"文件夹已打开"这个主结果。
+  「打开 Motrix」按钮仍走原来的 `publishOpen()`（那才是它的语义）。
+- 版本 `2.4.5.69` / `240500069`；徽章 `HarmonyOS Port r69`。
+
 ## r68 · 三键配色跟随深浅色 + 托盘速度图配色对齐主界面（2026-12-01）
 
 > 维护者 r67 真机反馈两件事：① 系统切深色后右上角三键还是黑的，看不见；
