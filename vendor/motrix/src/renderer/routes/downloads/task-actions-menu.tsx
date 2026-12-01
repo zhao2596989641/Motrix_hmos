@@ -289,7 +289,7 @@ export function TaskActionsMenu({
               disabled={pending}
               onClick={() =>
                 void runAction(
-                  () => openTaskFile(single.id, t, single.diskPath),
+                  () => openTaskFile(single.id, t, single.finalPath || single.diskPath),
                   t('panel.downloads.action.openFileFailed')
                 )
               }

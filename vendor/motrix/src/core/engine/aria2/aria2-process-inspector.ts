@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, readlink } from 'node:fs/promises'
+import { readFile, readdir, readlink } from 'node:fs/promises'
 import path from 'node:path'
 
 export interface InspectedProcess {
@@ -9,15 +9,42 @@ export interface InspectedProcess {
   commandLine: string | null
 }
 
+/** 端侧：execFile 在"上一个子进程刚被强杀"之后可能永不回调，探测必须自带超时。 */
+const INSPECT_EXEC_TIMEOUT_MS = 3_000
+
 function execForOutput(file: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { encoding: 'utf8' }, (error, stdout) => {
-      if (error) {
-        reject(error)
-        return
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const settle = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
       }
-      resolve(String(stdout).trim())
-    })
+      fn()
+    }
+    const child = execFile(
+      file,
+      args,
+      { encoding: 'utf8' },
+      (error, stdout) => {
+        if (error) {
+          settle(() => reject(error))
+          return
+        }
+        settle(() => resolve(String(stdout).trim()))
+      }
+    )
+    timer = setTimeout(() => {
+      settle(() => reject(new Error(`timed out: ${file} (${INSPECT_EXEC_TIMEOUT_MS}ms)`)))
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // 进程可能已退出
+      }
+    }, INSPECT_EXEC_TIMEOUT_MS)
   })
 }
 
@@ -99,6 +126,19 @@ export class Aria2ProcessInspector {
       }
     }
 
+    // 端侧修复（r65）：OpenHarmony 上 `lsof` 是 toybox 版（只有 [-lt] [-p] [FILE]，
+    // 没有 -i/-n/-P/-s/-F 这些选项，传过去直接 Unknown option），`ss` 根本不存在，
+    // 而这里原来的写法在非 linux 平台会直接 return null ⇒ 进程探测恒失效，
+    // 连带"强制终止/端口占用者"这些诊断能力全部不可用。
+    // 改用 /proc 反查：读 /proc/net/tcp{,6} 拿 LISTEN 端口的 socket inode，
+    // 再扫 /proc/<pid>/fd 的 socket:[inode] 链接 —— 纯文件操作，不 spawn 进程。
+    try {
+      const viaProc = await this.findListeningPidViaProc(port)
+      if (viaProc !== null) return viaProc
+    } catch {
+      // /proc 不可用就继续走下面的命令兜底
+    }
+
     try {
       return parseLsofPid(
         await execForOutput('lsof', [
@@ -119,6 +159,76 @@ export class Aria2ProcessInspector {
     } catch {
       return null
     }
+  }
+
+  /**
+   * 用 /proc 反查监听指定端口的进程 PID（r65，OpenHarmony 上的主路径）。
+   *
+   * 原理：
+   *  1. `/proc/net/tcp`（IPv4）与 `/proc/net/tcp6`（IPv6）每行的第 2 列是
+   *     `local_address:PORT_HEX`，第 4 列是 TCP 状态（`0A` = LISTEN），
+   *     第 10 列是 socket inode；
+   *  2. 遍历 `/proc/<pid>/fd/*`，找 `socket:[<inode>]` 的符号链接。
+   *
+   * 权限：应用域只能看到自己（同 uid）的进程与 fd —— 而 aria2 正是本应用的
+   * 子进程，所以这条路对本场景是够的。读不到的进程直接跳过，不报错。
+   */
+  private async findListeningPidViaProc(port: number): Promise<number | null> {
+    const hexPort = port.toString(16).toUpperCase().padStart(4, '0')
+    const inodes = new Set<string>()
+    for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+      try {
+        const text = await readFile(file, 'utf8')
+        for (const line of text.split('\n').slice(1)) {
+          const cols = line.trim().split(/\s+/)
+          if (cols.length < 10) continue
+          const local = cols[1] ?? ''
+          const colon = local.lastIndexOf(':')
+          if (colon < 0) continue
+          if (local.slice(colon + 1).toUpperCase() !== hexPort) continue
+          if ((cols[3] ?? '').toUpperCase() !== '0A') continue
+          const inode = cols[9] ?? ''
+          if (inode.length > 0 && inode !== '0') inodes.add(inode)
+        }
+      } catch {
+        // 该协议族不可用（例如没开 IPv6）
+      }
+    }
+    if (inodes.size === 0) return null
+
+    let entries: string[] = []
+    try {
+      entries = await readdir('/proc')
+    } catch {
+      return null
+    }
+    const candidates: number[] = []
+    for (const entry of entries) {
+      const pid = Number(entry)
+      if (!Number.isSafeInteger(pid) || pid <= 0) continue
+      candidates.push(pid)
+    }
+    for (const pid of candidates) {
+      let fds: string[] = []
+      try {
+        fds = await readdir(`/proc/${pid}/fd`)
+      } catch {
+        // 进程已退出 / 无权访问
+        continue
+      }
+      for (const fd of fds) {
+        try {
+          const link = await readlink(`/proc/${pid}/fd/${fd}`)
+          const match = /^socket:\[(\d+)\]$/.exec(link)
+          if (match !== null && inodes.has(match[1] as string)) {
+            return pid
+          }
+        } catch {
+          // 单个 fd 读不到就跳过
+        }
+      }
+    }
+    return null
   }
 
   private async inspectLinuxProcess(pid: number): Promise<InspectedProcess> {

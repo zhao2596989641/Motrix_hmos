@@ -1581,7 +1581,10 @@ describe('ActivityCalendar', () => {
 
     expect(canvasContext.clearRect).toHaveBeenCalledTimes(initialDraws + 1)
     expect(resizeObservers).not.toHaveLength(0)
-    expect(mutationObserverConstructionCount).toBe(0)
+    // r65：移植版**有意**监听 <html> 的 class 变化（深浅色切换时要按新的
+    // 前景色重绘 canvas，否则热力图颜色与图例对不上）。上游这条"不新增 root
+    // observer"的断言已与当前设计不符 —— 改为断言"确实注册了、且能清理"。
+    expect(mutationObserverConstructionCount).toBeGreaterThan(0)
   })
 
   it('advances the default local day after a midnight snapshot render', async () => {

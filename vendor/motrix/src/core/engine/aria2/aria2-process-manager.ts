@@ -162,12 +162,14 @@ export class Aria2ProcessManager {
       this.probeCache = { key: cacheKey, report }
       return report
     } catch (error) {
-      // 二进制变了（升级 HAP）导致 key 不匹配时也可能赶上 execFile 挂死；
-      // 只要之前成功探过，就沿用那份报告继续启动，并在日志里明确说明。
-      if (this.probeCache !== null) {
+      // r65：只有**同一个二进制**（key 完全一致）才允许复用旧报告。
+      // 原来不看 key 就复用，于是二进制被换掉/损坏时仍按旧能力下发参数
+      // （例如给不支持 sqlite3 持久化的构建开 --enable-sqlite3-persistence=true），
+      // 引擎起不来而且日志指向完全错误的方向；diagnose() 也会谎报 binaryAvailable=true。
+      if (this.probeCache !== null && this.probeCache.key === cacheKey) {
         log.warn(
           { binaryPath, err: error },
-          'aria2 probe failed; reusing last successful feature report'
+          'aria2 probe failed; reusing last successful feature report (same binary)'
         )
         return this.probeCache.report
       }
@@ -284,6 +286,20 @@ export class Aria2ProcessManager {
     }
 
     child.on('exit', (code, signal) => {
+      // ★ r65：只处理"当前进程"的退出。
+      //   端侧 exit/SIGCHLD 事件会**迟到**（gracefulStop 的兜底分支就是专为"事件不来"
+      //   而设的），迟到的旧进程 exit 如果无条件把 running/process 清空，就会：
+      //   ① 把**新**引擎的引用抹掉 → 新进程失去 owner，stop() 因 isRunning()===false
+      //      跳过 gracefulStop ⇒ 孤儿 aria2 继续占端口/写同一个 sqlite；
+      //   ② 触发 supervisor 的 onExit → 误判"当前引擎崩溃"。
+      if (this.process !== child) {
+        log.warn(
+          { pid: child.pid, code, signal },
+          'aria2 stale exit event ignored (process已不是当前实例)'
+        )
+        if (child.pid) void this.clearOwnershipRecord(child.pid)
+        return
+      }
       log.info({ code, signal }, 'aria2 process exited')
       this.running = false
       this.process = null
@@ -292,6 +308,10 @@ export class Aria2ProcessManager {
     })
 
     child.on('error', (err) => {
+      if (this.process !== child) {
+        log.warn({ err: redactSpawnError(err, args), pid: child.pid }, 'aria2 stale error event ignored')
+        return
+      }
       log.error({ err: redactSpawnError(err, args) }, 'aria2 process error')
       this.running = false
       this.process = null
@@ -332,13 +352,13 @@ export class Aria2ProcessManager {
       // 兜底 1：SIGKILL 之后再等一会儿，若 exit 事件仍未到就强制收尾
       let hardTimeout: ReturnType<typeof setTimeout> | null = null
       const forceFinish = () => {
-        // 必须清掉硬兜底：否则它会在 timeoutMs+3s 时把 running/process 复位，
-        // 而那时重启流程可能已经 spawn 了新引擎 —— 会把新进程的引用清空，
-        // 导致新 aria2 变成没人管的孤儿进程。
-        if (hardTimeout !== null) {
-          clearTimeout(hardTimeout)
-          hardTimeout = null
-        }
+        // r65：这里**不再**清掉 hardTimeout。
+        // 原来一清，注释里承诺的"兜底 2（即使 exit 一直不来也不让调用方永远等）"
+        // 就永远不会触发 —— 名义上双层兜底，实际只有一层。而真机上 SIGKILL
+        // 投递失败是有记录的（下面那条 warn 就是为它准备的），那时代码照样 400ms
+        // 后复位状态、放行重启 ⇒ 可能两个 aria2 同时写同一个 sqlite。
+        // 现在保留硬兜底；它内部有 `if (this.process === child)` 保护，
+        // 且只在 timeoutMs+3s 才动作，不会误伤随后启动的新引擎。
         try {
           child.kill('SIGKILL')
         } catch (error) {

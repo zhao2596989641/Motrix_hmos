@@ -44,6 +44,17 @@ export interface TrayTask {
   error?: string;
   updatedAt?: number;
   rank?: number;
+  /**
+   * 落盘路径（r66 新增）。面板「打开文件位置」要用。
+   *
+   * 宿主优先给 `finalPath`：下载完成时 `.motrix` 半成品会被 rename 成最终文件，
+   * 个别流程里 `diskPath` 仍指向旧的临时名，拿它去定位会找不到。
+   */
+  finalPath?: string;
+  /** 下载中/中止时的实际落盘路径（宿主的 fallback） */
+  diskPath?: string;
+  /** 任务保存目录（上面两个都没有时的最后兜底，至少能打开所在目录） */
+  saveDir?: string;
 }
 
 /** 任务数/速度/进度快照；字段全部可缺省，读到旧文件也不会炸 */
@@ -253,6 +264,17 @@ export function isTaskRunning(status: string): boolean {
 /** 任务是否已终结（面板对这类只给"移除"，不再给暂停/继续） */
 export function isTaskFinished(status: string): boolean {
   return status === 'completed' || status === 'seeding' || status === 'error' || status === 'removed';
+}
+
+/**
+ * 任务是否"下载好了"（r66 新增）。
+ *
+ * 与 `isTaskFinished` 的区别：**出错也算终结，但没有文件可打开**。
+ * 面板用它区分右侧第一个圆钮的语义 —— 完成态给「打开文件位置」，
+ * 出错/已移除态仍给「重试」。
+ */
+export function isTaskCompleted(status: string): boolean {
+  return status === 'completed' || status === 'seeding';
 }
 
 /** 任务状态 → 中文短标签（面板用） */

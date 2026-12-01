@@ -121,6 +121,17 @@ export class EngineSupervisor {
   private activePort = 0
   /** 最近一次 doStart() 走到了哪一步；重启看门狗超时时用它给出准确死因。 */
   private lastStartStage = 'idle'
+  /**
+   * 生命周期代际（r65）。
+   *
+   * 每次 stop()/start()/restart() 递增。所有异步链（doStart 的每个阶段、
+   * restart 的两处 watchdog）在关键点校验代际，代际不符就**安静退出** ——
+   * 这样 watchdog 超时后被放弃的那个操作不会继续改状态/继续 spawn。
+   * 原来 watchdog 只是 `Promise.race` 放弃等待，被包裹的 stop()/start() 仍在跑，
+   * 于是会出现「UI 报重启失败、后台却把引擎置成 Ready」或「迟到的 stop 把新引擎
+   * 置成 Stopped」这类自相矛盾状态。
+   */
+  private generation = 0
 
   constructor(
     private eventBus: EventBus,
@@ -170,12 +181,13 @@ export class EngineSupervisor {
   }
 
   async start(binaryPath: string): Promise<void> {
+    const myGeneration = ++this.generation
     this.stopping = false
     this.binaryPath = binaryPath
     this.restartAttempts = 0
     this.sqliteFallbackActive = false
     this.sqliteFallbackAttempted = false
-    await this.doStart()
+    await this.doStart(myGeneration)
   }
 
   restart(): Promise<void> {
@@ -219,6 +231,8 @@ export class EngineSupervisor {
       this.stopForRestart(),
       new Promise<void>((resolve) => {
         setTimeout(() => {
+          // r65：同样递增代际，避免"迟到的 stop 收尾"把随后刚起来的引擎置成 Stopped。
+          this.generation += 1
           log.warn('engine restart: stop hard timeout, continuing anyway')
           resolve()
         }, 8_000)
@@ -251,6 +265,9 @@ export class EngineSupervisor {
     const startTimeout = new Promise<never>((_, reject) => {
       startWatchdog = setTimeout(() => {
         if (startSettled) return
+        // r65：递增代际 ⇒ 被放弃的那个 start() 在下一个检查点会安静退出，
+        // 不会在 UI 已经报"重启失败"之后又把引擎置成 Ready / 继续 spawn。
+        this.generation += 1
         log.error(
           { stage: this.lastStartStage, elapsedMs: Date.now() - startedAt },
           'engine restart: start timed out'
@@ -293,6 +310,7 @@ export class EngineSupervisor {
    * aria2 落盘 session（30s 是有意为之），重启场景不需要那么久。
    */
   private async stopForRestart(): Promise<void> {
+    this.generation += 1
     this.prepareForShutdown()
     if (this.processManager.isRunning()) {
       try {
@@ -577,6 +595,10 @@ export class EngineSupervisor {
   }
 
   async stop(): Promise<void> {
+    // ★ r65：递增代际 ⇒ 在飞的 start()/performRestart() 在下一个检查点安静退出，
+    //   不会再 spawn 新 aria2（关停期间 spawn 出来的进程会变成孤儿：
+    //   --stop-with-process 盯的是整个应用进程，Node 退了应用还在，不会自动收尸）。
+    this.generation += 1
     this.prepareForShutdown()
 
     if (this.processManager.isRunning()) {
@@ -603,10 +625,21 @@ export class EngineSupervisor {
     // NOTE: stopping stays true — prevents doStart() from spawning a new
     // process after stop() returns but before the Electron process exits.
     // It is reset in start() when the engine is explicitly restarted.
+    // r65：如果此刻正好有一次 restart 在飞，给它一个很短的窗口收尾
+    // （它的代际已经失效，不再会 spawn，只是别让它的收尾改回状态）。
+    const inflight = this.restartPromise
+    if (inflight) {
+      await Promise.race([
+        inflight.catch(() => undefined),
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 1_000)
+        }),
+      ])
+    }
   }
 
-  private async doStart(): Promise<void> {
-    if (!this.binaryPath || this.stopping) return
+  private async doStart(generation: number = this.generation): Promise<void> {
+    if (!this.binaryPath || this.isAbandoned(generation)) return
 
     this.setState(EngineState.Starting)
     this.lastError = null
@@ -619,7 +652,7 @@ export class EngineSupervisor {
       const featureReport = await this.stage('probe', () =>
         this.processManager.probe(this.binaryPath)
       )
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
 
       this.featureReport = featureReport
       // The adapter's durable-remove trust gate reads its own featureReport,
@@ -637,11 +670,11 @@ export class EngineSupervisor {
       // Step 2: Ensure config and build args
       phase = 'config'
       await this.stage('config', () => this.configBuilder.ensureUserConfig())
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
       const processEnv = await this.stage('env', () =>
         this.trustStore.prepareEnvironment()
       )
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
 
       // 阶段标记（这些步骤不是单个 await，用打点方式记录，卡住时日志能指到这里）
       this.lastStartStage = 'settings'
@@ -667,7 +700,7 @@ export class EngineSupervisor {
       const configuredProxy = structuredClone(this.settingsManager.getProxy())
       const resolvedProxy =
         await this.proxyBridge.resolveForDownload(configuredProxy)
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
       const defaultSaveDir = this.settingsManager.getApp().defaultSaveDir
       // Provider is wired by the shell (Task 8) before start() in production;
       // the { 0, 0 } (unlimited) fallback only fires in tests or if start()
@@ -681,7 +714,7 @@ export class EngineSupervisor {
         engineSettings.sqlite3Persistence === true
       const loadTextSession =
         !sqliteActive && (await this.configBuilder.hasSavedSession())
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
       log.debug(
         {
           rpcPort: engineSettings.rpcPort,
@@ -732,11 +765,11 @@ export class EngineSupervisor {
       }
 
       // Step 4: Spawn process (abort if stop() was called during earlier awaits)
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
       phase = 'spawn'
       this.lastStartStage = 'guard'
       const guardedStartup = await this.startupGuard?.prepare(args)
-      if (this.stopping) return
+      if (this.isAbandoned(generation)) return
       const startArgs = guardedStartup?.args ?? args
       this.lastStartArgs = startArgs
       await this.stage('spawn', () =>
@@ -1042,6 +1075,12 @@ export class EngineSupervisor {
   async diagnose(): Promise<EngineDiagnosticReport> {
     const binaryPath = this.binaryPath
     const engineSettings = this.settingsManager.getEngine()
+    // r65：诊断必须用**引擎实际在跑的端口**（activePort），不能只用 settings 里的值。
+    // 端口顺延（ensureRpcPortAvailable）会把新端口写回 settings，但那次写失败时
+    // （只 warn）运行期端口与 settings 就不一致；而且历史日志里已经出现
+    // settings 记 16800、aria2 实际 --rpc-listen-port=16802 的情况 ⇒
+    // 用旧端口探测会报 busy/冲突并给出错误的"切换端口"建议。
+    const diagnosticPort = this.activePort > 0 ? this.activePort : engineSettings.rpcPort
     let binaryAvailable = false
     let binaryVersion: string | null = null
 
@@ -1055,12 +1094,12 @@ export class EngineSupervisor {
       }
     }
 
-    const portAvailable = await checkPort(engineSettings.rpcPort)
+    const portAvailable = await checkPort(diagnosticPort)
     const expected = this.expectedProcess()
     let processInfo =
       !portAvailable && expected
         ? await this.processManager.inspectPort(
-            engineSettings.rpcPort,
+            diagnosticPort,
             expected
           )
         : null
@@ -1090,9 +1129,9 @@ export class EngineSupervisor {
     const canRetry =
       this.state !== EngineState.Ready && binaryAvailable && portAvailable
     const suggestedRpcPort = canSwitchPort
-      ? await findAvailablePort(engineSettings.rpcPort + 1)
+      ? await findAvailablePort(diagnosticPort + 1)
       : null
-    const defaultRpcIsCurrent = engineSettings.rpcPort === ENGINE_RPC_PORT
+    const defaultRpcIsCurrent = diagnosticPort === ENGINE_RPC_PORT
     const defaultRpcAvailable = defaultRpcIsCurrent
       ? portAvailable
       : await checkPort(ENGINE_RPC_PORT)
@@ -1233,6 +1272,14 @@ export class EngineSupervisor {
       rpcPort,
       status: this.getStatus(),
     }
+  }
+
+  /**
+   * 本次异步链是否已被放弃：显式停止，或已被更新的 start/stop/restart 取代。
+   * 代际不符时必须**安静退出**，不能再改状态、不能再 spawn 子进程。
+   */
+  private isAbandoned(generation: number): boolean {
+    return this.stopping || this.generation !== generation
   }
 
   private expectedProcess(): { binaryPath: string; args: string[] } | null {

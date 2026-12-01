@@ -10,7 +10,7 @@
  * 现在**没有**做的（后续里程碑）：托盘、通知、深链（magnet://）、开机自启。
  */
 
-import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, systemConfiguration, UIAbility, Want } from '@kit.AbilityKit';
 import { i18n } from '@kit.LocalizationKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -41,6 +41,8 @@ export default class EntryAbility extends UIAbility {
   private diagPath: string = '';
   /** 窗口几何记忆（大小/位置） */
   private windowMemory: WindowMemory | null = null;
+  /** 系统外观变化回调（r65：保存引用以便退订） */
+  private configUpdatedCb: systemConfiguration.UpdatedCallback | null = null;
   /** 沉浸式窗口（隐藏系统标题栏 + 深色底色 + 自绘标题栏的能力） */
   private immersive: ImmersiveWindow = new ImmersiveWindow();
   /** 系统托盘（PC 2in1 的状态栏图标） */
@@ -209,7 +211,9 @@ export default class EntryAbility extends UIAbility {
       hilog.error(DOMAIN, TAG, 'setColorMode(NOT_SET) failed: %{public}s', err.message);
     }
     try {
-      appContext.onSystemConfigurationUpdated({
+      // r65：保存回调引用，onDestroy 时能精确退订（原来传字面量 ⇒ 无法 off，
+      // 窗口重建导致 onWindowStageCreate 再跑一次时会重复注册、重复推送外观值）。
+      this.configUpdatedCb = {
         onColorModeUpdated: (mode: ConfigurationConstant.ColorMode) => {
           this.diag(`onSystemConfigurationUpdated.onColorModeUpdated mode=${mode as number}`);
           this.publishColorMode(mode);
@@ -218,7 +222,8 @@ export default class EntryAbility extends UIAbility {
           this.diag(`onSystemConfigurationUpdated.onLanguageUpdated language=${language}`);
           AppStorage.setOrCreate('motrix.systemLanguage', language);
         },
-      });
+      };
+      appContext.onSystemConfigurationUpdated(this.configUpdatedCb);
       this.diag('onSystemConfigurationUpdated registered');
     } catch (error) {
       const err = error as BusinessError;
@@ -302,7 +307,7 @@ export default class EntryAbility extends UIAbility {
       hilog.info(DOMAIN, TAG, 'loadContent done');
       this.tuneWindow(windowStage);
       // 窗口几何恢复（必须在 loadContent 之后：之前窗口还没真正成形）
-      this.restoreWindowGeometry(windowStage);
+      this.centerWindowGeometry(windowStage);
       // ★ 官方要求：setColorMode 必须在"窗口已创建 + 页面已 loadContent"之后调用。
       //   之前放在 onCreate 里（太早）等于没生效，所以系统深色时应用仍是浅色。
       this.applyFollowSystemColorMode();
@@ -607,24 +612,28 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  /** 恢复上次窗口大小/位置，并订阅后续变化（见 runtime/WindowMemory.ets） */
-  private restoreWindowGeometry(windowStage: window.WindowStage): void {
+  /**
+   * 冷启动：把窗口放到屏幕正中（避让底部任务栏），并订阅后续**尺寸**变化。
+   *
+   * r65 起不再恢复上次的位置 —— 只沿用上次的宽高（见 runtime/WindowMemory.ets）。
+   */
+  private centerWindowGeometry(windowStage: window.WindowStage): void {
     const memory = this.windowMemory;
     if (memory === null) {
       return;
     }
     try {
       const mainWindow = windowStage.getMainWindowSync();
-      memory.restore(mainWindow)
+      memory.centerOnScreen(mainWindow)
         .then(() => {
           memory.watch(mainWindow);
         })
         .catch((error: BusinessError) => {
-          this.diag(`window restore failed: ${error.message}`);
+          this.diag(`window center failed: ${error.message}`);
         });
     } catch (error) {
       const err = error as BusinessError;
-      this.diag(`restoreWindowGeometry failed: ${err.message}`);
+      this.diag(`centerWindowGeometry failed: ${err.message}`);
     }
   }
 
@@ -716,6 +725,13 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, 'onDestroy');
+    // ★ r65：正常退出时**唯一**能让端侧 Node 优雅收尾的地方就在这里。
+    //   宿主只认 `<filesDir>/host-stop-request` 这一条通道（见 scripts/host/main.mjs），
+    //   而 onPrepareToTerminate 在 PC 上根本不会执行（注册 windowStageClose 后系统就不调它，
+    //   见 SDK @ohos.app.ability.UIAbility.d.ts 的 NOTE）。原来整个 Ability 里
+    //   唯一的 requestGracefulStop() 调用点在那个不可达回调里 ⇒ Node 永远收不到停机信号。
+    //   这里写一次是同步的（open/write/close），足够在 onDestroy 期间完成。
+    this.requestGracefulStop();
     this.windowMemory?.flush();
     // 退订托盘面板事件（扩展进程还在发就会变成无人接收）
     if (this.trayEventSubscriber !== null) {
@@ -732,20 +748,79 @@ export default class EntryAbility extends UIAbility {
     this.taskbar.clear().catch(() => {
       // 退出路径，失败无所谓
     });
+    // 退订系统外观监听（r65）
+    this.unsubscribeConfigUpdates();
     // 移除状态栏图标，避免系统里残留"幽灵图标"
     this.tray?.remove();
     this.tray = null;
+    // ★ r65：释放长时任务。原来只 startBackgroundRunning、从不 stop，
+    //   于是空闲时也一直挂着 DATA_TRANSFER 长时任务（耗电、系统侧一直显示"正在运行"）。
+    this.releaseBackgroundTask();
   }
 
   /**
-   * 关闭窗口时的收尾。
+   * 退订系统外观监听（r65）。
+   *
+   * `onSystemConfigurationUpdated` 是应用级监听，注册后一直有效；若窗口重建
+   * 让 onWindowStageCreate 再跑一次，不清掉旧回调就会重复注册并重复推送外观值。
+   */
+  private unsubscribeConfigUpdates(): void {
+    const cb = this.configUpdatedCb;
+    if (cb === null) {
+      return;
+    }
+    this.configUpdatedCb = null;
+    try {
+      this.context.getApplicationContext().offSystemConfigurationUpdated(cb);
+      hilog.info(DOMAIN, TAG, 'onSystemConfigurationUpdated unregistered');
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.debug(DOMAIN, TAG, 'offSystemConfigurationUpdated ignored: %{public}s', err.message);
+    }
+  }
+
+  /**
+   * 释放长时任务（r65）。
+   *
+   * 为什么必须显式释放：startBackgroundRunning 申请的是"应用在后台持续运行"的豁免，
+   * 不释放就一直有效。应用空闲（没有下载）时挂着它既耗电又会让系统提示常驻。
+   */
+  private releaseBackgroundTask(): void {
+    if (!this.keptAlive) {
+      return;
+    }
+    this.keptAlive = false;
+    try {
+      backgroundTaskManager.stopBackgroundRunning(this.context)
+        .then(() => {
+          hilog.info(DOMAIN, TAG, 'background running released');
+        })
+        .catch((error: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'stopBackgroundRunning failed: %{public}s %{public}d',
+            error.message, error.code);
+        });
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'releaseBackgroundTask threw: %{public}s', err.message);
+    }
+  }
+
+  /**
+   * 关闭窗口时的收尾（兜底路径）。
    *
    * 注意：注册了 windowStageClose 监听之后，系统不会再调用 onPrepareToTerminate，
-   * 所以这个回调只在"监听注册失败"的旧设备上是唯一入口。
+   * 所以这个回调只在"监听注册失败"的旧设备上是唯一入口。真正的兜底在 onDestroy。
    */
   onPrepareToTerminate(): boolean {
     this.requestGracefulStop();
-    return true;
+    // ★ r65 修正：SDK 语义是 **true = 取消终止**、false = 继续终止。
+    //   原来返回 true —— 一旦这个回调真的被调用，会变成"窗口关不掉、但 Node
+    //   已经收到停止信号并自行退出"的僵尸应用。这里必须返回 false。
+    //
+    //   说明：本工程**不**声明 ohos.permission.PREPARE_APP_TERMINATE ——
+    //   它是 ACL 受限权限，加进 module.json5 需要重新走开发者中心审批，
+    //   而本平台的正常退出路径（windowStageClose → onDestroy）已经覆盖，不值得为它冒装机失败的风险。
+    return false;
   }
 
   // ── 内部 ────────────────────────────────────────────────────────────────

@@ -255,11 +255,21 @@ export async function createApp(
       req.log.error({ err }, 'command handler failed')
       // HarmonyOS 移植 r51：fastify 的请求日志在本项目的 server 配置里可能被关掉，
       // 真机上 renderer 只看到 500、node-output.log 里却没有任何原因（插件安装失败
-      // 排查时就卡在这）。这里额外把通道与错误打到 stdout（会被原生层收进 node-output.log）。
+      // 排查时就卡在这）。这里补一条通道信息到 stderr（原生层会收进 node-output.log）。
+      //
+      // ★ r65：原来用 console.error 直接写「错误原文」，绕过了 @core/logger 的
+      //   redaction（aria2 输出那套 URL/header/代理解密脱敏对它不生效）——
+      //   插件安装/ffmpeg/路径类错误的原文可能带着用户目录、代理 URL、
+      //   带签名参数的下载地址。现在只记录通道与错误**类型/码**，正文交给
+      //   已经被脱敏处理的 req.log.error。
       console.error(
         '[rpc] command failed',
         channel,
-        err instanceof Error ? err.message : String(err)
+        err instanceof ServiceUnavailableError ? 'service-unavailable' : 'handler-error',
+        typeof (err as { code?: unknown }).code === 'string' ||
+          typeof (err as { code?: unknown }).code === 'number'
+          ? String((err as { code?: unknown }).code)
+          : ''
       )
       return reply
         .code(err instanceof ServiceUnavailableError ? 503 : 500)

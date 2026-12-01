@@ -92,7 +92,10 @@ export function canOpenTaskFile(t: DownloadTask): boolean {
 
 export function canRevealTaskFolder(task: DownloadTask): boolean {
   if (task.status === TaskStatus.FetchingMetadata) return false
-  const diskPath = task.diskPath.trim()
+  // HarmonyOS port (r66): completed tasks may have cleared `diskPath` after the
+  // `.motrix` staging file was renamed onto `finalPath`, which made the context
+  // menu item vanish exactly where it is most useful. Either path will do.
+  const diskPath = (task.finalPath || task.diskPath).trim()
   if (!diskPath) return false
   const normalized = diskPath.replace(/[\\/]+$/, '')
   return normalized !== '' && !/^[A-Za-z]:$/.test(normalized)

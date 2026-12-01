@@ -253,6 +253,47 @@ if (libsFfmpeg) log(`libs 可执行：ffmpeg     = ${libsFfmpeg}`)
 const BRIDGE_PORT_CANDIDATES = [17891, 17892, 17893, 17894, 17895, 17896]
 const USER_HOME = env.MOTRIX_USER_HOME || '/storage/Users/currentUser'
 
+/**
+ * 读本进程的 SELinux 域（r65）。
+ *
+ * 为什么要它：CUSTOM_SANDBOX（动态沙箱）生效时域会变成 `develop_tools_debug_hap`，
+ * 只有这个域才能 exec 用户目录下的 brew/node —— 也就是"命令行工具可直接安装"的前提。
+ * 之前 host 无条件告诉服务端"可以装"，没拿到 ACL 的构建上也照这么说，用户点了才 EPERM。
+ *
+ * `/proc/self/attr/current` 里可能带尾部 NUL，统一剥掉。
+ */
+function readSelinuxDomain() {
+  try {
+    return fs
+      .readFileSync('/proc/self/attr/current', 'utf8')
+      .replaceAll('\0', '')
+      .trim()
+  } catch {
+    return ''
+  }
+}
+
+/** 当前域是否允许 exec 用户目录里的可执行文件（= CUSTOM_SANDBOX 已生效） */
+function execInUserDomain() {
+  const domain = readSelinuxDomain()
+  // develop_tools / shell / untrusted 这类开发域都允许；普通 debug_hap 不允许。
+  return domain.includes('develop_tools') || domain.includes('shell') || domain.includes('su')
+}
+
+/** MOTRIX_PUBLIC_URL 是否只指向本机回环（决定要不要放行明文 operator HTTP） */
+function isLoopbackPublicUrl() {
+  const target = env.MOTRIX_PUBLIC_URL || ''
+  if (target.length === 0) return true
+  try {
+    const parsed = new URL(target)
+    const host = parsed.hostname
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
+  } catch {
+    // 解析失败时保守：不给明文许可
+    return false
+  }
+}
+
 function canListen(port) {
   return new Promise((resolve) => {
     let done = false
@@ -299,7 +340,12 @@ const defaults = {
   MOTRIX_CLI_NPM_PREFIX: path.join(USER_HOME, ".harmonybrew"),
   // r63：CUSTOM_SANDBOX 让应用进入 develop_tools_debug_hap 域，可 exec 用户 brew/node，
   // 于是集成卡片改走完整的 CliToolService（检测 + 直接安装）。
-  MOTRIX_CLI_DETECT: "1",
+  //
+  // ★ r65：不再无条件写 "1" —— 原来是"不管 ACL/域到底有没有下发，都告诉服务端可以直接装"，
+  //   于是在没拿到 CUSTOM_SANDBOX 的构建上集成卡片也显示"可直接安装"，用户点了才 EPERM，
+  //   还白等一次 5 分钟超时窗口。现在按**实际 SELinux 域**决定：
+  //   只有 develop_tools* 域（= CUSTOM_SANDBOX 已生效）才开启直接安装。
+  MOTRIX_CLI_DETECT: execInUserDomain() ? "1" : "0",
   // r64：随包 ffmpeg（存在才注入；否则 core 退回其它探测层）
   ...(libsFfmpeg ? { MOTRIX_FFMPEG_PATH: libsFfmpeg } : {}),
   MOTRIX_USER_HOME: USER_HOME,
@@ -308,7 +354,11 @@ const defaults = {
   // 直接丢弃，表现为“扩展点配对但 Motrix 毫无反应”）。本地回环用 HTTP 是安全的，
   // 需要显式允许 insecure operator HTTP；公网仍然只认 HTTPS。
   MOTRIX_PUBLIC_URL: `http://127.0.0.1:${port}`,
-  MOTRIX_ALLOW_INSECURE_OPERATOR_HTTP: '1',
+  // r65：服务端已改为**默认只绑 127.0.0.1**（见 server/index.ts 的 app.listen），
+  //   所以这里放开明文 operator HTTP 是安全的 —— 局域网根本连不到控制面。
+  //   若有人显式设 MOTRIX_BIND_HOST=0.0.0.0 做远程访问，务必同时配 HTTPS 反代，
+  //   否则 operator 登录口令与配对码会走明文。
+  MOTRIX_ALLOW_INSECURE_OPERATOR_HTTP: "1",
   // 应用内 HOME 指向数据目录：插件/工具链拿到的都是可写目录
   HOME: path.join(dataDir, 'home'),
   TMPDIR: path.join(dataDir, 'tmp'),
@@ -1616,6 +1666,12 @@ function summarizeTasks(tasks) {
       updatedAt: Number(task.updatedAt) || 0,
       createdAt: Number(task.createdAt) || Number(task.updatedAt) || 0,
       rank: STATUS_RANK[status] === undefined ? 6 : STATUS_RANK[status],
+      // r66：面板的「打开文件位置」需要路径。宿主只做投影，不做任何判断，
+      // 取不到的字段一律给空串（面板按 finalPath → diskPath → saveDir 顺序降级）。
+      // 优先 finalPath：完成时 .motrix 半成品会被 rename，diskPath 可能还是旧临时名。
+      finalPath: typeof task.finalPath === 'string' ? task.finalPath : '',
+      diskPath: typeof task.diskPath === 'string' ? task.diskPath : '',
+      saveDir: typeof task.saveDir === 'string' ? task.saveDir : '',
     })
   }
   // 面板列表固定按「添加时间倒序」排（新的在上，和主界面默认 sort 的 createdAt:desc 一致）。

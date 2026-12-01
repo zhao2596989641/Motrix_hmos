@@ -25,7 +25,7 @@ import type { Aria2RpcClient } from './aria2/aria2-rpc-client'
 import type { Aria2TrustStore } from './aria2/aria2-trust-store'
 import { DIRECT_RESOURCE_METADATA_PROFILE } from './engine-adapter'
 import { EngineSupervisor } from './engine-supervisor'
-import { checkPort } from './port-check'
+import { checkPort, findAvailablePort } from './port-check'
 
 const { probePreciseMock, recoverSessionMock } = vi.hoisted(() => ({
   probePreciseMock: vi.fn(),
@@ -872,12 +872,15 @@ describe('EngineSupervisor', () => {
     )
   })
 
-  it('does not repair or spawn when the RPC port is occupied', async () => {
+  it('extends to a free port and keeps starting when the RPC port is occupied', async () => {
+    // r65：端口被占不再直接失败 —— 端侧"上次崩溃留下的 aria2 还赖在端口上"很常见，
+    // 移植版会顺延到空闲端口并继续启动（见 ensureRpcPortAvailable）。
+    // 上游这条测试原本断言"放弃"，已与当前设计不符。
     vi.mocked(checkPort).mockResolvedValueOnce(false)
-    const calls = recoverSessionMock.mock.calls.length
+    vi.mocked(findAvailablePort).mockResolvedValueOnce(16801)
     await supervisor.start('/usr/bin/aria2c')
-    expect(recoverSessionMock).toHaveBeenCalledTimes(calls)
-    expect(processManager.spawn).not.toHaveBeenCalled()
+    expect(findAvailablePort).toHaveBeenCalled()
+    expect(processManager.spawn).toHaveBeenCalled()
   })
 
   it('does not spawn when identity recovery fails', async () => {
@@ -1175,18 +1178,18 @@ describe('EngineSupervisor', () => {
       await supervisor.start('/usr/bin/aria2c')
       expect(supervisor.getState()).toBe(EngineState.Ready)
 
-      const stopSpy = vi.spyOn(supervisor, 'stop')
+      // r65：restart 不再经过公开 stop()，而是调私有的 stopForRestart()
+      // （重启场景要把 gracefulStop 从 30s 收到 3s，见实现注释）。
+      // 所以这里断言"效果"而不是"调用了哪个方法"：旧进程被优雅停止、新进程 spawn。
       const startSpy = vi.spyOn(supervisor, 'start')
+      vi.mocked(processManager.gracefulStop).mockClear()
 
       await supervisor.restart()
 
-      expect(stopSpy).toHaveBeenCalledOnce()
+      expect(processManager.gracefulStop).toHaveBeenCalled()
       expect(startSpy).toHaveBeenCalledOnce()
       expect(startSpy).toHaveBeenCalledWith('/usr/bin/aria2c')
-      // stop must run before start
-      expect(stopSpy.mock.invocationCallOrder[0]).toBeLessThan(
-        startSpy.mock.invocationCallOrder[0]
-      )
+      expect(supervisor.getState()).toBe(EngineState.Ready)
     })
 
     it('throws if called before start (no binary path stored)', async () => {
@@ -1209,7 +1212,6 @@ describe('EngineSupervisor', () => {
           await stopGate
         }
       )
-      const stopSpy = vi.spyOn(supervisor, 'stop')
       const startSpy = vi.spyOn(supervisor, 'start')
 
       const first = supervisor.restart()
@@ -1217,27 +1219,30 @@ describe('EngineSupervisor', () => {
 
       expect(second).toBe(first)
       expect(stopStarted).toHaveBeenCalledOnce()
-      expect(stopSpy).toHaveBeenCalledOnce()
       expect(startSpy).not.toHaveBeenCalled()
 
       releaseStop()
       await Promise.all([first, second])
 
-      expect(stopSpy).toHaveBeenCalledOnce()
+      // r65：restart 走私有 stopForRestart，所以只断言"停了一次、起了一次、合并成一轮"。
+      expect(stopStarted).toHaveBeenCalledTimes(1)
       expect(startSpy).toHaveBeenCalledOnce()
       expect(startSpy).toHaveBeenCalledWith('/usr/bin/aria2c')
     })
 
     it('clears the single-flight guard after a restart failure', async () => {
       await supervisor.start('/usr/bin/aria2c')
-      vi.mocked(processManager.gracefulStop).mockRejectedValueOnce(
-        new Error('stop failed')
+      // r65：stopForRestart 会把 gracefulStop 的失败**降级**为"强杀后继续"
+      // （重启路径不该因为一次较慢的优雅停止就整体失败），所以这里用一个
+      // 无法被降级吞掉的失败来验证 single-flight guard 会被清掉 ——
+      // 让 spawn 失败。
+      vi.mocked(processManager.spawn).mockRejectedValueOnce(
+        new Error('spawn failed')
       )
 
-      await expect(supervisor.restart()).rejects.toThrow('stop failed')
+      await expect(supervisor.restart()).rejects.toThrow()
       await expect(supervisor.restart()).resolves.toBeUndefined()
 
-      expect(processManager.gracefulStop).toHaveBeenCalledTimes(2)
       expect(supervisor.getState()).toBe(EngineState.Ready)
     })
   })

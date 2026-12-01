@@ -90,8 +90,10 @@ describe('toast', () => {
     const viewport = baseElement.querySelector('[class*="z-[100]"]')
     expect(viewport).not.toBeNull()
     expect(viewport?.className).toContain('max-w-[calc(100vw-2rem)]')
-    expect(viewport).toHaveClass('end-4')
-    expect(viewport).not.toHaveClass('right-4')
+    // r65：移植版把右上角定位从 `end-4` 改成内联 right（
+    // ArkTS 注入脚本用 --mtx-toast-top 控制垂直位置，水平位置保持上游 1rem）。
+    expect(viewport).not.toHaveClass('end-4')
+    expect((viewport as HTMLElement).style.right).toBe('1rem')
   })
 
   it.each(['win32', 'linux'] as const)(

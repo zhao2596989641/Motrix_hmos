@@ -91,13 +91,16 @@ describe('cubic glass WebGL scene', () => {
     expect(canvas.height).toBe(400)
     expect(context.uniform4fv).toHaveBeenCalledTimes(4)
     expect(context.uniform3f).toHaveBeenCalledTimes(1)
-    expect(context.uniform1f).toHaveBeenCalledTimes(1)
+    // r65：移植版新增 u_breath（呼吸动画）uniform，所以这里是 2 次而不是 1 次。
+    expect(context.uniform1f).toHaveBeenCalledTimes(2)
     expect(context.drawArrays).toHaveBeenLastCalledWith(context.TRIANGLES, 0, 3)
 
     scene?.render({ ...FRAME, offsetX: 0.2, refreshScene: false })
     expect(context.uniform4fv).toHaveBeenCalledTimes(4)
     expect(context.uniform3f).toHaveBeenCalledTimes(1)
-    expect(context.uniform1f).toHaveBeenCalledTimes(1)
+    // r65：mock 计数器是累计的 —— 第一次 2 次（lowerFalloff + breath）之后，
+    // 这次 refreshScene=false 只再上传 breath，所以累计 3 次。
+    expect(context.uniform1f).toHaveBeenCalledTimes(3)
     expect(context.uniform2f).toHaveBeenLastCalledWith(
       expect.anything(),
       0.2,

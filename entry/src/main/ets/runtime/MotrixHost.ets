@@ -28,7 +28,7 @@ const TAG = 'MOTRIX-HOST';
 const PORT_PREFERRED = 21420;
 const PORT_FALLBACK_TRIES = 16;
 /** 等 server 就绪的上限：冷启动要解压/建库/起 aria2，给足时间。 */
-const READY_TIMEOUT_MS = 120_000;
+const READY_TIMEOUT_MS = 45_000;
 const READY_POLL_INTERVAL_MS = 500;
 /** host-ready.json 的 startedAt 早于"本次启动时刻"这么多毫秒，就认定是上一次进程留下的旧文件 */
 const READY_FRESH_SKEW_MS = 5_000;

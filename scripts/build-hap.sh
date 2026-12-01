@@ -26,6 +26,43 @@ export PATH="/storage/Users/currentUser/.harmonybrew/bin:$PATH"
 
 say() { echo ""; echo "==== $* ===="; }
 
+# ── 0. 预检（r65 新增）───────────────────────────────────────────────────────
+# 为什么要有：原来缺件时的表现分两种，都很难查 ——
+#   · 缺 build/bin/{aria2c,ffmpeg,motrix-finalize-fs}：第 4b 步 exit 1，但报错点与实际原因离得远；
+#   · 缺 entry/libs/arm64-v8a/libnode.so.137（126MB、gitignore、要按 ASSETS 手工放置）：
+#     hvigor 不校验、CMake 不链接它 ⇒ **构建全绿但装进设备起不来**。
+say "0/5 预检关键输入"
+PREFLIGHT_FAIL=0
+for f in \
+  "$ROOT/entry/libs/arm64-v8a/libnode.so.137" \
+  "$ROOT/entry/libs/arm64-v8a/libbetter_sqlite3.so" \
+  "$ROOT/build/bin/aria2c" \
+  "$ROOT/build/bin/ffmpeg" \
+  "$ROOT/build/bin/motrix-finalize-fs"; do
+  if [ ! -f "$f" ]; then
+    echo "!! 缺 $f" >&2
+    PREFLIGHT_FAIL=1
+  fi
+done
+if [ "$PREFLIGHT_FAIL" = "1" ]; then
+  echo "" >&2
+  echo "缺件来源见 docs/ASSETS.md；ffmpeg 用 scripts/build-ffmpeg.sh 现场编。" >&2
+  echo "libnode 可直接从上一版 HAP 的 libs/arm64-v8a/ 里取，或按 ASSETS 放置。" >&2
+  exit 1
+fi
+
+# 签名配置还是占位符就自动同步一次（原来必须人记着先跑 apply-local-signing.sh，
+# 否则第 4 步 sign-elf-appcert 会报"签名材料不存在"然后 set -e 中止）。
+if grep -q '<path-to-keystore.p12>' "$ROOT/build-profile.json5" 2>/dev/null; then
+  echo "[signing] build-profile.json5 仍是占位符 → 自动执行 apply-local-signing.sh"
+  sh "$HERE/apply-local-signing.sh" || {
+    echo "!! 同步本机签名失败。先在 DevEco Studio 里对本工程做一次自动签名，再重试。" >&2
+    exit 1
+  }
+  echo "[signing] 注意：build-profile.json5 已被本地真实路径+口令密文覆盖（git 已跟踪），"
+  echo "[signing]      提交前务必 git checkout -- build-profile.json5"
+fi
+
 # ── 1. better-sqlite3 ────────────────────────────────────────────────────────
 say "1/5 交叉编译 better-sqlite3"
 if [ ! -f "$ROOT/build/native/device/better_sqlite3.node" ] || [ "${FORCE_NATIVE:-0}" = "1" ]; then
@@ -153,3 +190,17 @@ cd "$ROOT"
 echo ""
 echo "产物："
 ls -lh "$ROOT/entry/build/default/outputs/default/"*.hap 2>/dev/null || true
+
+# ── 6. 产物自检（r65 新增）────────────────────────────────────────────────────
+# 构建成功 ≠ 包可用：缺原生件、版本号回退、manifest 不一致都要在这里拦住。
+HAP_SIGNED="$ROOT/entry/build/default/outputs/default/entry-default-signed.hap"
+if [ -f "$HAP_SIGNED" ]; then
+  say "6/6 产物自检"
+  if ! node "$HERE/verify-hap.mjs" "$HAP_SIGNED"; then
+    echo "!! verify-hap 未通过 —— 这个包不要装机" >&2
+    exit 1
+  fi
+else
+  echo "!! 没有产出 *signed*.hap" >&2
+  exit 1
+fi

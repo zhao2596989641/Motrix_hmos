@@ -43,12 +43,26 @@ pull() {
   # 先删本地旧文件：hdc 连不上时 file recv 会失败但旧文件还在，
   # 原来的 [ -s ] 判断会把旧文件当成“刚拉下来的”，造成假成功（r57 踩过）。
   rm -f "$OUT/$local_name"
+  # ★ r65：先问设备端文件到底在不在。以前不做这一步，任何缺失文件都会走 cat 兜底，
+  # 而 hdc 会把设备 shell 的报错（"No such file or directory"）并进 stdout ⇒
+  # 落盘成一个"非空但内容是报错"的假文件，脚本还打印 [cat] 返回成功。
+  # 真机上 logs/host-failed.json 里存的正是那句 cat 报错，把排查带偏过。
+  if ! "$HDC" shell "test -f $remote" >/dev/null 2>&1; then
+    echo "[skip] $local_name（设备上不存在）"
+    return 1
+  fi
   if "$HDC" file recv "$remote" "$OUT/$local_name" >/dev/null 2>&1 && [ -s "$OUT/$local_name" ]; then
     echo "[ok]   $local_name"
     return 0
   fi
-  # 有的文件权限/不存在会失败：退化成 shell cat 再落盘
+  # 有的文件权限受限：退化成 shell cat 再落盘
   if "$HDC" shell "cat $remote" > "$OUT/$local_name" 2>/dev/null && [ -s "$OUT/$local_name" ]; then
+    # 再核一遍：内容像"设备端 shell 报错"就不算成功
+    if head -c 400 "$OUT/$local_name" 2>/dev/null | grep -qiE 'No such file|Permission denied|not found|^/bin/sh:|cannot open'; then
+      rm -f "$OUT/$local_name"
+      echo "[skip] $local_name（cat 只拿回 shell 报错）"
+      return 1
+    fi
     echo "[cat]  $local_name"
     return 0
   fi
@@ -57,16 +71,39 @@ pull() {
   return 1
 }
 
+# ★ r65：含活凭据的文件默认**不导出**。
+#   host-ready.dev.json 里有 operator token 与 session cookie（debug 包才生成），
+#   而这个脚本的用途恰恰是"打日志发给别人排障" ⇒ 默认排除，需要时显式 --include-credentials。
+redact_credentials() {
+  if "$HDC" shell "cat $1" 2>/dev/null | sed -E 's/("(cookie|token)"[[:space:]]*:[[:space:]]*")[^"]*"/\1<redacted>"/g' > "$OUT/$2" 2>/dev/null && [ -s "$OUT/$2" ]; then
+    echo "[redacted] $2（已脱敏 cookie/token）"
+    return 0
+  fi
+  rm -f "$OUT/$2"
+  echo "[skip] $2"
+  return 1
+}
+
 # 沙箱根（ArkTS / 宿主写在这里）
+pull "$FILES/host-failed.json" "host-failed.json" || true
 for name in ability-diag.log arkts-diag.log node-output.log boot-stage.json \
-            spawn-probe.json cli-probe.json host-ready.dev.json window-geometry.json; do
+            spawn-probe.json cli-probe.json window-geometry.json; do
   pull "$FILES/$name" "$name" || true
 done
+
+# 含活凭据：默认脱敏；显式 --include-credentials 才原样导出
+case " $* " in
+  *" --include-credentials "*)
+    pull "$FILES/host-ready.dev.json" "host-ready.dev.json" || true
+    ;;
+  *)
+    redact_credentials "$FILES/host-ready.dev.json" "host-ready.dev.json" || true
+    ;;
+esac
 
 # 数据目录（原生探针 / 宿主状态）
 pull "$DATA/wx-probe.json" "wx-probe.json" || true
 pull "$DATA/tray-state.json" "tray-state.json" || true
-pull "$DATA/host-failed.json" "host-failed.json" || true
 
 echo "日志已保存到 $OUT/"
 if [ -f "$OUT/wx-probe.json" ]; then

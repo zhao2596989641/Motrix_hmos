@@ -51,30 +51,62 @@ function isWorthNotifying(kind: string): boolean {
 export function installNativeNotificationBridge(dataDir: string): () => void {
   const queuePath = path.join(dataDir, NOTIFY_QUEUE_FILE)
 
+  /**
+   * 压缩队列（r65）：读全量 → 裁到上限 → 原子写回。只在条数/体积超限时偶发执行。
+   */
+  const compact = (): void => {
+    let lines: string[] = []
+    if (fs.existsSync(queuePath)) {
+      const raw = fs.readFileSync(queuePath, 'utf8')
+      lines = raw.split('\n').filter((line) => line.trim().length > 0)
+    }
+    if (lines.length > MAX_ENTRIES) {
+      lines = lines.slice(-MAX_ENTRIES)
+    }
+    let payload = `${lines.join('\n')}\n`
+    while (Buffer.byteLength(payload) > MAX_BYTES && lines.length > 1) {
+      lines.shift()
+      payload = `${lines.join('\n')}\n`
+    }
+    const tmp = `${queuePath}.tmp`
+    fs.writeFileSync(tmp, payload)
+    fs.renameSync(tmp, queuePath)
+  }
+
+  let appendCount = 0
+
+  /**
+   * 追加一条通知。
+   *
+   * ★ r65 改为 appendFileSync（原来是"读全量 → 追加 → tmp+rename 重写整个文件"）。
+   * 对端 ArkTS 的轮询是"读队列 → 清空"，两端都没有锁：
+   *   · 旧写法在 Node 完成 rename 之后、ArkTS 截断之前读到的内容会被整体丢弃 ⇒
+   *     **刚追加的那条永久丢失**（用户收不到"下载完成"）；
+   *   · 反过来的时序会让已消费的旧条目"复活"，虽然靠指纹去重，但去重表满 200 条
+   *     会整表清空 ⇒ 可能重复弹窗。
+   * 现在常态是单次小写（原子性远好于重写全量），只有每 32 条做一次压缩。
+   */
   const append = (entry: NativeNotificationEntry): void => {
     if (!isWorthNotifying(entry.kind)) return
     try {
-      let lines: string[] = []
-      if (fs.existsSync(queuePath)) {
-        const raw = fs.readFileSync(queuePath, 'utf8')
-        lines = raw.split('\n').filter((line) => line.trim().length > 0)
+      fs.appendFileSync(queuePath, `${JSON.stringify(entry)}\n`)
+      appendCount += 1
+      let entries = appendCount
+      if (appendCount % 32 === 0) {
+        try {
+          compact()
+          entries = fs
+            .readFileSync(queuePath, 'utf8')
+            .split('\n')
+            .filter((line) => line.trim().length > 0).length
+        } catch {
+          // 压缩失败不影响已追加的条目
+        }
       }
-      lines.push(JSON.stringify(entry))
-      if (lines.length > MAX_ENTRIES) {
-        lines = lines.slice(-MAX_ENTRIES)
-      }
-      let payload = `${lines.join('\n')}\n`
-      while (Buffer.byteLength(payload) > MAX_BYTES && lines.length > 1) {
-        lines.shift()
-        payload = `${lines.join('\n')}\n`
-      }
-      const tmp = `${queuePath}.tmp`
-      fs.writeFileSync(tmp, payload)
-      fs.renameSync(tmp, queuePath)
       // 端侧诊断（r29）：把"写了几条、写到哪"落日志。
       // 之前 ArkTS 侧收不到通知时，无法区分是 Node 没写、还是写到了别处。
       log.info(
-        { kind: entry.kind, queuePath, entries: lines.length },
+        { kind: entry.kind, queuePath, entries },
         'native notification queued'
       )
     } catch (error) {

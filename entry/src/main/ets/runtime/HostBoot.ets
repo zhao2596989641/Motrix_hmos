@@ -42,6 +42,38 @@ export function acquireHost(context: common.UIAbilityContext): HostBootHandle {
   return { host: sharedHost as MotrixHost, start: start };
 }
 
+/**
+ * r65：启动失败后复位启动闸门，让"重试"真的能重来一次。
+ *
+ * 背景：`startPromise` 一旦缓存就永不复位，而错误页的「重试」按钮
+ * （Index.boot）仍 await 这同一个 Promise ⇒ Node 线程已经退出时，
+ * 用户点多少次重试都只会立刻复现同一错误，只能整应用重启。
+ * 原生层在 Node 线程退出时**特意复位**了启动闸门（motrixhost.cc:285-291），
+ * ArkTS 这侧必须跟上。
+ *
+ * 只在"Node 线程确实已经不在跑"时才复位 —— 线程还活着时重复 start 会被原生层拒绝。
+ *
+ * @returns 是否发生了复位（调用方据此决定要不要重新取 start Promise）
+ */
+export function resetHostBootIfDead(): boolean {
+  if (sharedHost === null || startPromise === null) {
+    return false;
+  }
+  let running = false;
+  try {
+    running = sharedHost.isRunning();
+  } catch (error) {
+    const err = error as Error;
+    hilog.warn(DOMAIN, TAG, 'resetHostBoot: isRunning 探测失败，按已退出处理: %{public}s', err.message);
+  }
+  if (running) {
+    return false;
+  }
+  hilog.info(DOMAIN, TAG, 'resetHostBoot: 上次启动已失败且 Node 线程不在运行，允许重新启动');
+  startPromise = null;
+  return true;
+}
+
 export interface HostBootHandle {
   host: MotrixHost;
   start: Promise<StartOutcome>;

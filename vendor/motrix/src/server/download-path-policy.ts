@@ -54,6 +54,24 @@ function pathIsInside(root: string, candidate: string): boolean {
   )
 }
 
+/**
+ * 某个绝对路径是否落在任一允许的下载根之内（r65）。
+ *
+ * 用于"删除任务含文件"这类**破坏性**操作前做纵深防御：上游只有
+ * isSafeCleanupPath（排除文件系统根与 saveDir 自身），一旦 task.diskPath 被污染，
+ * 递归删除的半径会从"下载目录"扩到"整个用户目录"。
+ */
+export function isWithinAllowedSaveDirs(
+  roots: readonly string[],
+  candidate: string
+): boolean {
+  if (!candidate || candidate.includes('\0') || !path.isAbsolute(candidate)) {
+    return false
+  }
+  const resolved = path.resolve(candidate)
+  return roots.some((root) => pathIsInside(path.resolve(root), resolved))
+}
+
 function absolutePath(value: string, label: string): string {
   if (!value || !path.isAbsolute(value) || value.includes('\0')) {
     throw new AppError(

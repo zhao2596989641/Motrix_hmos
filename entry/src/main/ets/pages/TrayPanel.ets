@@ -20,9 +20,9 @@
  *   自己的 operator cookie 发 RPC（凭据不出宿主进程）。"打开主界面"走公共事件。
  */
 
-import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, OpenLinkOptions, Want } from '@kit.AbilityKit';
 import { commonEventManager, BusinessError } from '@kit.BasicServicesKit';
-import { window } from '@kit.ArkUI';
+import { window, promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   appendTrayTaskCommand,
@@ -31,6 +31,7 @@ import {
   formatBytes,
   formatEta,
   isSnapshotFresh,
+  isTaskCompleted,
   isTaskFinished,
   isTaskRunning,
   readTraySnapshot,
@@ -45,6 +46,7 @@ import {
   TRAY_CMD_RESUME_ALL,
   TRAY_CMD_RESUME_TASK,
 } from '../runtime/TrayBridge';
+import { revealInFolder, RevealHost } from '../runtime/FileReveal';
 
 const DOMAIN = 0x0000;
 const TAG = 'MOTRIX-TRAYPANEL';
@@ -455,6 +457,80 @@ struct TrayPanel {
       });
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'publish open throw: %{public}s', (error as Error).message);
+    }
+  }
+
+  /**
+   * 「打开文件位置」—— 完成态任务行右侧的第一个圆钮（r66）。
+   *
+   * 路径来自宿主写的 `tray-state.json`（`scripts/host/main.mjs` 的 summarizeTasks 投影了
+   * `finalPath` / `diskPath`）。宿主那一侧优先给 `finalPath`：下载完成后
+   * `.motrix` 半成品会被 rename 成最终文件，`diskPath` 在部分流程里仍指向旧的临时名。
+   *
+   * 三种情况都要给用户可见的结果，不能"点了没反应"：
+   *   ① 有路径 → 调系统文件管理器定位；失败 toast 出来；
+   *   ② 没路径但有下载目录 → 退化为"打开下载目录"（用户至少能自己找）；
+   *   ③ 什么都没有 → 明确提示"找不到文件位置"。
+   */
+  private openTaskLocation(task: TrayTask): void {
+    const finalPath = task.finalPath !== undefined ? task.finalPath : '';
+    const diskPath = task.diskPath !== undefined ? task.diskPath : '';
+    const saveDir = task.saveDir !== undefined ? task.saveDir : '';
+    let target = finalPath.length > 0 ? finalPath : diskPath;
+    // 多文件 BT 任务：finalPath 是容器目录本身，直接用；单文件则定位文件、失败自动退到父目录
+    if (target.length === 0 && saveDir.length > 0) {
+      target = saveDir;
+    }
+    hilog.info(DOMAIN, TAG, 'open location: final=%{public}s disk=%{public}s dir=%{public}s',
+      finalPath, diskPath, saveDir);
+    if (target.length === 0) {
+      this.toast('找不到该文件的位置');
+      return;
+    }
+    let resolved: common.UIExtensionContext | null = null;
+    try {
+      resolved = getContext(this) as common.UIExtensionContext;
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'open location: context failed: %{public}s',
+        (error as Error).message);
+    }
+    if (resolved === null) {
+      this.toast('无法打开文件管理器');
+      return;
+    }
+    // ArkTS 不支持非空断言，先落到 const 再进闭包
+    const context: common.UIExtensionContext = resolved;
+    const host: RevealHost = {
+      openLink: (link: string, options: OpenLinkOptions): Promise<void> => {
+        return context.openLink(link, options);
+      },
+      startAbility: (want: Want): Promise<void> => {
+        return context.startAbility(want);
+      },
+    };
+    revealInFolder(host, target)
+      .then((result) => {
+        if (result.ok) {
+          hilog.info(DOMAIN, TAG, 'open location ok: %{public}s', result.note);
+          // 面板是浮层：定位到文件管理器之后就该收起，否则它会盖在新的窗口上
+          this.publishOpen();
+          return;
+        }
+        hilog.warn(DOMAIN, TAG, 'open location failed: %{public}s', result.note);
+        this.toast('无法打开文件位置');
+      })
+      .catch((error: Error) => {
+        hilog.warn(DOMAIN, TAG, 'open location threw: %{public}s', error.message);
+        this.toast('无法打开文件位置');
+      });
+  }
+
+  /** 面板内的轻提示（失败兜底用，正常路径不打扰用户） */
+  private toast(message: string): void {
+    try {
+      promptAction.showToast({ message: message, duration: 2200 });
+    } catch (error) {
+      // toast 失败不影响主流程
     }
   }
 
@@ -932,8 +1008,15 @@ struct TrayPanel {
 
         // 右侧动作组：两个官方圆钮，间距 8；与文字区隔 12
         Row({ space: 8 }) {
-          if (isTaskFinished(task.status !== undefined ? task.status : '')) {
-            // 已完成/出错：圆环箭头 = 重新下载
+          if (isTaskCompleted(task.status !== undefined ? task.status : '')) {
+            // ★ r66（维护者要求）：完成态不再给"重新下载"——下载好的文件本来就在硬盘上，
+            // 再下一遍既不常用也容易误触。改成"打开文件位置"：直接定位到下载目录，
+            // 这才是完成之后用户真正想做的事。（出错态仍保留重试，见下面的分支）
+            this.iconButton($r('sys.symbol.arrow_right_folder_fill'), () => {
+              this.openTaskLocation(task);
+            })
+          } else if (isTaskFinished(task.status !== undefined ? task.status : '')) {
+            // 出错/已移除：圆环箭头 = 重试
             this.iconButton($r('sys.symbol.arrow_clockwise'), () => {
               const id = task.id !== undefined ? task.id : '';
               this.sendTaskCommand(TRAY_CMD_RETRY_TASK, id);

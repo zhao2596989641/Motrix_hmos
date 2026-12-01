@@ -231,18 +231,33 @@ export class NotificationPoller {
       return;
     }
     let raw = '';
+    // ★ r65：用 **rename 抢占** 而不是"读后截断"。
+    //   原来 readTextSync + TRUNC 之间没有锁，而 Node 侧在追加通知（r65 起是
+    //   appendFileSync）：如果 Node 正好在这两步之间写入，那条刚追加的记录会被
+    //   我们整个截断掉 ⇒ 用户收不到"下载完成"。改成先把队列文件原子地 rename 成
+    //   `.processing` 副本再读，Node 之后的写入会自然落到新文件，两边互不踩。
+    const processingPath = `${this.queuePath}.processing`;
     try {
       if (!fs.accessSync(this.queuePath)) {
         return;
       }
-      raw = fs.readTextSync(this.queuePath);
-      if (raw.trim().length === 0) {
-        return;
-      }
-      // 先清空再处理：即使发通知失败，也不会每 2 秒重复读同一批
-      const file = fs.openSync(this.queuePath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      fs.closeSync(file);
+      fs.renameSync(this.queuePath, processingPath);
     } catch (error) {
+      // 抢不到（Node 正在写 / 已被别的 tick 抢走）→ 下一 tick 再来
+      return;
+    }
+    try {
+      raw = fs.readTextSync(processingPath);
+    } catch (error) {
+      raw = '';
+    } finally {
+      try {
+        fs.unlinkSync(processingPath);
+      } catch (error) {
+        // 副本删不掉不影响功能（下次 rename 会覆盖）
+      }
+    }
+    if (raw.trim().length === 0) {
       return;
     }
 
@@ -278,20 +293,30 @@ export class NotificationPoller {
     const kind = String(entry.kind || '');
     const isError = /error|fail/i.test(kind);
     const isComplete = /complete/i.test(kind);
-    this.log(`notify dispatch kind=${kind} matched=${isError || isComplete}`);
+    // ★ r65：引擎类通知（kind = 'engine-failure' 等）不能译成"下载失败"。
+    //   它没有任务名，原来会退成"有任务下载失败，点此查看" —— 用户看到一个
+    //   根本不存在的"任务失败"，而实际是引擎挂了。
+    const isEngineFault = /engine/i.test(kind);
+    this.log(`notify dispatch kind=${kind} matched=${isError || isComplete} engine=${isEngineFault}`);
     if (!isError && !isComplete) {
       return;
     }
     // 标题/正文用固定中文：Node 侧只给 i18n key，翻译表在 Web 侧，ArkTS 拿不到，
     // 所以用与 Web 中文一致的说法。
-    const title = isError ? '下载失败' : '下载完成';
     const params = (entry.titleParams ?? entry.bodyParams ?? {}) as Record<string, string>;
     const name = params.name ?? params.taskName ?? '';
-    let body = '';
-    if (name.length > 0) {
-      body = isError ? `${name} 下载失败` : `${name} 已完成`;
+    let title: string;
+    let body: string;
+    if (isEngineFault) {
+      title = '下载引擎异常';
+      body = isError ? '下载引擎出现问题，点此展开日志查看' : '下载引擎状态已变化';
     } else {
-      body = isError ? '有任务下载失败，点此查看' : '有任务已完成，点此查看';
+      title = isError ? '下载失败' : '下载完成';
+      if (name.length > 0) {
+        body = isError ? `${name} 下载失败` : `${name} 已完成`;
+      } else {
+        body = isError ? '有任务下载失败，点此查看' : '有任务已完成，点此查看';
+      }
     }
     await this.notifier.notify({ title, body, kind: isError ? 'error' : 'complete' });
   }

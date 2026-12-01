@@ -52,17 +52,23 @@ HarmonyOS 上没有可用的 Electron 运行时，因此采用「**复用官方 
 
 ## 项目状态与开发日志
 
+> **从这里继续**：[docs/STATUS.md](docs/STATUS.md) 是唯一权威的"当前状态"
+> （基线 / 未提交改动 / 已做未做 / 排障入口）。多对话协作的规矩见
+> [docs/LOGGING.md](docs/LOGGING.md)。
+
 | 文档 | 内容 |
 |---|---|
-| **[docs/PLAN.md](docs/PLAN.md)** | **总览：当前状态 / 轮次工作日志（r1→r46）/ 下一步 / 待决策**（跟随开发进度更新） |
+| **[docs/STATUS.md](docs/STATUS.md)** | **当前状态：基线 / 待办 / 未提交改动 / 排障**（先读这个） |
+| [docs/worklog/](docs/worklog/) | 按对话分工的追加式日志（上游跟进 / bug 修复 / 主线） |
+| [docs/PLAN.md](docs/PLAN.md) | 路线、里程碑、待决策（长期） |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 每轮改了什么、踩了什么坑 |
 | [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md) | 逐项能力清单与验收状态 |
 | [docs/testplans/](docs/testplans/) | 每轮真机验证清单与结果 |
 | [docs/BUILD.md](docs/BUILD.md) / [docs/RUNTIME.md](docs/RUNTIME.md) | 出包 / 端侧 Node 运行时 |
 | [docs/RELEASE.md](docs/RELEASE.md) / [docs/TESTING.md](docs/TESTING.md) | 发布与测试方法 |
 
-当前（r46）产物：`com.lyldeer.motrix-2.4.5.0-debug-signed-r46.hap`，
-191,994,335 B，MD5 `51a7876508945ebff2bc53b0814564da`，真机安装通过。
+当前（r66）产物：`com.lyldeer.motrix-2.4.5.66-debug-signed-r66.hap`，
+196,721,393 B，MD5 `b8728467a4e1b61dae3e7a5ce849b938`，待真机验证。
 
 ## 目录结构
 

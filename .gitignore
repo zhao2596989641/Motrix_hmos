@@ -48,7 +48,6 @@ docs/skills/
 
 # 本地平替 / 废弃方案（二进制，不入库）
 vendor/esbuild.test
-entry/hnp/
 
 # DevEco / IDE 本地缓存（含 .cxx 编译数据库，体积大且全是本机路径）
 .bitfun/

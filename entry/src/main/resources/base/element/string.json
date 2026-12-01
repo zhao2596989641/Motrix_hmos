@@ -55,6 +55,10 @@
     {
       "name": "TrayStatusBarAbility_desc",
       "value": "托盘面板"
+    },
+    {
+      "name": "perm_external_native_code_reason",
+      "value": "用于运行随应用打包的下载引擎与文件处理组件"
     }
   ]
 }

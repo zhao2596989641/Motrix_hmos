@@ -134,15 +134,43 @@ const requiredLibs = [
   'libmotrixhost.so',
   'aria2c.bin',
   'motrix-finalize-fs.bin',
+  // r65：ffmpeg 是 r64 新加的随包件，原来这里没列 ⇒ 漏打包时本脚本仍"全绿"
+  'ffmpeg.bin',
 ]
 const libPrefix = 'libs/arm64-v8a/'
 for (const lib of requiredLibs) {
   if (names.has(libPrefix + lib)) ok(lib)
   else fail(`缺 ${libPrefix}${lib}`)
 }
+// r65：module.json5 的 executableBinaryPaths 与包内 libs/ 必须**一一对应** ——
+// 声明了却没打进包 ⇒ 装机后 exec ENOENT；打进包却没声明 ⇒ 没有执行属性（EPERM）。
+try {
+  const moduleJson5 = fs.readFileSync(
+    path.join(ROOT, 'entry/src/main/module.json5'),
+    'utf8'
+  )
+  // json5 里可能有注释：只抓 "path": "libs/..." 形式的字符串
+  const declared = [...moduleJson5.matchAll(/"path"\s*:\s*"([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((v) => v.startsWith(libPrefix))
+  const missingInHap = declared.filter((v) => !names.has(v))
+  const undeclaredBins = [...names].filter(
+    (n) => n.startsWith(libPrefix) && n.endsWith('.bin') && !declared.includes(n)
+  )
+  if (missingInHap.length > 0) {
+    fail(`executableBinaryPaths 声明了但包里没有: ${missingInHap.join(', ')}`)
+  } else if (undeclaredBins.length > 0) {
+    fail(`包里有 .bin 但 executableBinaryPaths 没声明（装机后无执行属性）: ${undeclaredBins.join(', ')}`)
+  } else {
+    ok(`executableBinaryPaths ↔ libs/ 一致（${declared.length} 项）`)
+  }
+} catch (err) {
+  warn(`跳过 executableBinaryPaths 一致性校验: ${err.message}`)
+}
+
 // 可执行文件必须带 `.bin`：hap-sign-tool 的 IsNativeFile 会跳过无扩展名条目，
 // 装包时 installd 又枚举目录内全部文件 ⇒ 签名条目数对不上 → 9568393。
-for (const bare of ['aria2c', 'motrix-finalize-fs']) {
+for (const bare of ['aria2c', 'motrix-finalize-fs', 'ffmpeg']) {
   if (names.has(libPrefix + bare)) {
     fail(`存在无后缀可执行文件 ${libPrefix}${bare}（会导致安装 9568393）`)
   }
@@ -254,8 +282,14 @@ function readPortVersion() {
       path.join(ROOT, 'entry/src/main/ets/pages/Index.ets'),
       'utf8'
     )
-    const m = text.match(/state\.portVersion\s*=\s*'([^']+)'/)
-    return m ? m[1] : null
+    const m = text.match(/state\.portVersion\s*=\s*'([^']*)'/)
+    if (!m) return null
+    const raw = m[1]
+    // r65：轮次字符串已集中到 Index.BUILD_TAG 常量（注入脚本里是模板插值），
+    // 这里要把常量真实值取出来，否则会拿 "${Index.BUILD_TAG}" 这个字面量去包里比对。
+    if (raw.indexOf('${') < 0) return raw
+    const tag = text.match(/BUILD_TAG\s*:\s*string\s*=\s*'([^']+)'/)
+    return tag ? tag[1] : null
   } catch {
     return null
   }

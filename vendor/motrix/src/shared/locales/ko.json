@@ -1312,6 +1312,14 @@
       "launchAtStartupDesc": "로그인하면 Motrix를 자동으로 시작합니다.",
       "linuxAutostartDesc": "데스크톱 환경에서 로그인 시 자동 시작을 설정하세요.",
       "linuxAutostartGuide": "설정 가이드 보기",
+      "harmonyAutostartDesc": "HarmonyOS does not let apps enable auto-start themselves. Add Motrix in Settings → Apps & services → App launch management.",
+      "harmonyAutostartOpen": "Open system settings",
+      "harmonyAutostartUnsupportedHint": "This device does not support auto-start (PC/2in1 only).",
+      "harmonyAutostartStatus": {
+        "enabled": "Current status: enabled",
+        "disabled": "Current status: not enabled",
+        "unsupported": "Current status: unsupported"
+      },
       "showMainWindowAtLogin": "로그인 시 창 표시",
       "showMainWindowAtLoginDesc": "“{{mode}}” 모드에서는 숨겨집니다.",
       "defaultSaveDir": "기본 다운로드 폴더",
@@ -1945,6 +1953,16 @@
         "linuxActionFailed": "Linux 기본 앱을 변경하지 못했습니다. 데스크톱 환경 설정을 확인하세요."
       },
       "browser": {
+        "harmony": {
+          "title": "Connect to Motrix on this device (HarmonyOS)",
+          "stepInstall": "Install the Chromium build of Motrix Extension in Huawei Browser or Haitai Browser (use Developer mode with the unpacked build if the store is unreachable).",
+          "stepAddServer": "Open the extension → Settings → add a remote Motrix Server and paste the address above.",
+          "stepPair": "Approve the pairing request in Motrix, then type the 8-character pairing code into the extension.",
+          "sideloadNote": "An unpacked extension has a different ID than the store build. Add that ID under Trusted extensions below, otherwise pairing is rejected.",
+          "notRunning": "The extension channel is not running yet: enable “Allow browser extensions to send downloads” above, then restart Motrix.",
+          "copy": "Copy",
+          "copied": "Copied"
+        },
         "title": "브라우저 확장 프로그램",
         "masterSwitch": "브라우저 확장 프로그램 연결",
         "masterSwitchDesc": "브라우저 확장 프로그램으로 웹페이지의 다운로드를 Motrix에 보냅니다.",
@@ -2481,6 +2499,7 @@
   },
   "plugins": {
     "title": "플러그인",
+    "runtimeUnavailable": "Plugins need the embedded QuickJS sandbox, which is unavailable in this HarmonyOS build (the on-device Node runtime has no WebAssembly). Installed plugins are kept but stay inactive, so downloads are not affected. A follow-up round will evaluate a native sandbox.",
     "empty": "아직 설치된 플러그인이 없습니다.",
     "errors_other": "오류 {{count}}개",
     "status": {
@@ -2989,7 +3008,12 @@
     "engineRestartRequired": {
       "title": "설정을 적용하려면 다운로드 엔진을 재시작하세요",
       "body": "설정이 저장되었습니다. 편리할 때 다운로드 엔진을 재시작하세요.",
-      "restartNow": "지금 재시작"
+      "restartNow": "지금 재시작",
+      "restartingTitle": "Restarting the download engine…",
+      "restartingBody": "Stopping aria2 and starting it again. This takes a few seconds.",
+      "restartDoneTitle": "Download engine restarted",
+      "restartDoneBody": "New settings are now in effect.",
+      "restartFailedTitle": "Failed to restart the download engine"
     },
     "dnsFallback": {
       "title": "{{name}}: 시스템 DNS로 재시도함",

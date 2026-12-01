@@ -78,16 +78,7 @@ export class ActivationDispatcher {
    * and delegates to `admit()` for cap enforcement + eviction.
    */
   async dispatch(event: HostActivationEvent): Promise<void> {
-    if (typeof WebAssembly === 'undefined') {
-      if (!runtimeUnavailableLogged) {
-        runtimeUnavailableLogged = true
-        log.warn(
-          { event: event.kind },
-          'plugin runtime unavailable (no WebAssembly); activation skipped'
-        )
-      }
-      return
-    }
+    if (!this.runtimeAvailable(event.kind)) return
     const matchingInactive: string[] = []
     const skipped: Array<{ id: string; reason: string }> = []
     // Loop-invariant: tokens depend only on the event, not the per-plugin
@@ -175,8 +166,30 @@ export class ActivationDispatcher {
     return candidates.sort(compareHookCandidates)
   }
 
+  /**
+   * 插件运行时是否可用（r65）。
+   *
+   * 原来只有 dispatch() 里有一份 `typeof WebAssembly === 'undefined'' 检查，
+   * 而按需激活路径（activateForHook / admitHookCandidates）完全绕开它 ——
+   * 一旦 JIT ACL 被撤（host 回退 --jitless），启动激活会被跳过、但任务创建时的
+   * hook 激活仍会去起 QuickJS-WASM：超时能被 fail-open 兜住，**非超时**错误
+   * 仍会按 critical 角色 abort 整条下载链。现在所有入口统一走这一个判断。
+   */
+  private runtimeAvailable(reason: string): boolean {
+    if (typeof WebAssembly !== 'undefined') return true
+    if (!runtimeUnavailableLogged) {
+      runtimeUnavailableLogged = true
+      log.warn(
+        { event: reason },
+        'plugin runtime unavailable (no WebAssembly); activation skipped'
+      )
+    }
+    return false
+  }
+
   /** Immediate demand activation, including reactivation after idle recycle. */
   async activateForHook(pluginId: string, hook: HookName): Promise<void> {
+    if (!this.runtimeAvailable('hookDemand')) return
     if (this.host.isActive(pluginId)) return
     await this.admit([pluginId], { kind: 'hookDemand', hook })
   }
@@ -185,6 +198,7 @@ export class ActivationDispatcher {
     candidates: ReadonlyArray<HookCandidateDescriptor>,
     hook: HookName
   ): Promise<void> {
+    if (!this.runtimeAvailable('hookDemand')) return
     const inactive = candidates
       .map((candidate) => candidate.id)
       .filter((id) => !this.host.isActive(id))

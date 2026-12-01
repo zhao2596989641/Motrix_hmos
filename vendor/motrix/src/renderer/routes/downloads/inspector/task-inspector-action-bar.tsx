@@ -107,7 +107,7 @@ function OpenTaskFileButton({ task }: { task: DownloadTask }) {
     if (opening) return
     setOpening(true)
     try {
-      await openTaskFile(task.id, t, task.diskPath)
+      await openTaskFile(task.id, t, task.finalPath || task.diskPath)
     } finally {
       setOpening(false)
     }

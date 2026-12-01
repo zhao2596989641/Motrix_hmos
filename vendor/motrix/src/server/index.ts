@@ -161,6 +161,7 @@ import {
 } from './bridge/server-process-ownership-authority'
 import {
   createServerDownloadPathPolicy,
+  isWithinAllowedSaveDirs,
   resolveServerDefaultSaveDir,
 } from './download-path-policy'
 import {
@@ -1260,8 +1261,26 @@ async function main() {
     : undefined
   const fileCleanupService = new FileCleanupServiceImpl({
     async removePathRecursive(absPath: string): Promise<void> {
-      if (nasFileRemover) await nasFileRemover.remove(absPath)
-      else await fs.rm(absPath, { recursive: true, force: true })
+      if (nasFileRemover) {
+        await nasFileRemover.remove(absPath)
+        return
+      }
+      // ★ r65 纵深防御：递归删除前确认路径在允许的下载根之内。
+      // 上游 isSafeCleanupPath 只排除"文件系统根"与"saveDir 自身"，而端侧拿到了
+      // READ_WRITE_USER_FILE + CUSTOM_SANDBOX —— 一旦 task.diskPath 被污染，递归删除
+      // 的半径会从"下载目录"扩到"整个用户目录"。不在根内就**拒绝删除**（抛错让上层
+      // 保留任务记录），绝不静默递归删。
+      if (!isWithinAllowedSaveDirs(downloadPathPolicy.allowedSaveDirs, absPath)) {
+        log.warn(
+          { absPath, roots: downloadPathPolicy.allowedSaveDirs },
+          'refusing to delete a path outside allowed download roots'
+        )
+        throw new AppError(
+          ErrorCode.TaskCreateFailed,
+          `Refusing to delete outside allowed download roots: ${absPath}`
+        )
+      }
+      await fs.rm(absPath, { recursive: true, force: true })
     },
   })
   const fileCleanupForTask =
@@ -2081,7 +2100,14 @@ async function main() {
           extensionEnabled: () => remoteExtensionConfig.status === 'enabled',
         })
       } else if (fnos) await listenFnos(app, fnos.socketPath)
-      else await app.listen({ port, host: '0.0.0.0' })
+      else
+        // ★ r65：默认只绑回环（原来是 0.0.0.0 = 局域网可达）。
+        //   控制面带 /healthz 免认证、登录接口可爆破，而 host 为了本地回环
+        //   放开了明文 operator HTTP（MOTRIX_ALLOW_INSECURE_OPERATOR_HTTP），
+        //   两者叠加时局域网里的任何人都能来敲登录。本机浏览器扩展连的是
+        //   127.0.0.1 / localhost，绑回环不影响它。
+        //   需要跨设备访问的场景显式设 MOTRIX_BIND_HOST=0.0.0.0。
+        await app.listen({ port, host: process.env.MOTRIX_BIND_HOST || '127.0.0.1' })
     } catch (err) {
       if (!shellAsyncWork.isAccepting()) return
       throw err

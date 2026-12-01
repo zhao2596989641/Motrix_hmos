@@ -1354,6 +1354,14 @@
       "launchAtStartupDesc": "Автоматически запускать Motrix при входе в систему.",
       "linuxAutostartDesc": "Настройте запуск при входе в систему в окружении рабочего стола.",
       "linuxAutostartGuide": "Открыть руководство по настройке",
+      "harmonyAutostartDesc": "HarmonyOS does not let apps enable auto-start themselves. Add Motrix in Settings → Apps & services → App launch management.",
+      "harmonyAutostartOpen": "Open system settings",
+      "harmonyAutostartUnsupportedHint": "This device does not support auto-start (PC/2in1 only).",
+      "harmonyAutostartStatus": {
+        "enabled": "Current status: enabled",
+        "disabled": "Current status: not enabled",
+        "unsupported": "Current status: unsupported"
+      },
       "showMainWindowAtLogin": "Показывать окно при входе",
       "showMainWindowAtLoginDesc": "Скрыто в режиме «{{mode}}».",
       "defaultSaveDir": "Папка загрузок по умолчанию",
@@ -1987,6 +1995,16 @@
         "linuxActionFailed": "Не удалось изменить приложение по умолчанию в Linux. Проверьте настройки среды рабочего стола."
       },
       "browser": {
+        "harmony": {
+          "title": "Connect to Motrix on this device (HarmonyOS)",
+          "stepInstall": "Install the Chromium build of Motrix Extension in Huawei Browser or Haitai Browser (use Developer mode with the unpacked build if the store is unreachable).",
+          "stepAddServer": "Open the extension → Settings → add a remote Motrix Server and paste the address above.",
+          "stepPair": "Approve the pairing request in Motrix, then type the 8-character pairing code into the extension.",
+          "sideloadNote": "An unpacked extension has a different ID than the store build. Add that ID under Trusted extensions below, otherwise pairing is rejected.",
+          "notRunning": "The extension channel is not running yet: enable “Allow browser extensions to send downloads” above, then restart Motrix.",
+          "copy": "Copy",
+          "copied": "Copied"
+        },
         "title": "Расширения браузера",
         "masterSwitch": "Подключать расширения браузера",
         "masterSwitchDesc": "Отправляйте загрузки с веб-страниц в Motrix с помощью расширения браузера.",
@@ -2526,6 +2544,7 @@
   },
   "plugins": {
     "title": "Плагины",
+    "runtimeUnavailable": "Plugins need the embedded QuickJS sandbox, which is unavailable in this HarmonyOS build (the on-device Node runtime has no WebAssembly). Installed plugins are kept but stay inactive, so downloads are not affected. A follow-up round will evaluate a native sandbox.",
     "empty": "Плагины ещё не установлены.",
     "errors_one": "{{count}} ошибка",
     "errors_other": "{{count}} ошибки",
@@ -3052,7 +3071,12 @@
     "engineRestartRequired": {
       "title": "Перезапустите движок загрузок, чтобы применить настройки",
       "body": "Настройки сохранены. Перезапустите движок загрузок в удобное время.",
-      "restartNow": "Перезапустить сейчас"
+      "restartNow": "Перезапустить сейчас",
+      "restartingTitle": "Restarting the download engine…",
+      "restartingBody": "Stopping aria2 and starting it again. This takes a few seconds.",
+      "restartDoneTitle": "Download engine restarted",
+      "restartDoneBody": "New settings are now in effect.",
+      "restartFailedTitle": "Failed to restart the download engine"
     },
     "dnsFallback": {
       "title": "Загрузка {{name}} повторена с системным DNS",

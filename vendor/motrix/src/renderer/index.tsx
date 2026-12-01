@@ -20,6 +20,9 @@ function revealBootGuard(): void {
       requestAnimationFrame(() => {
         try {
           root.classList.remove('mtx-booting')
+          // r65：React 首帧已经画出来了（两次 rAF），这时再撤掉第三段开屏
+          // 才是安全的 —— 见 renderer-health.ts 的 setRendererSurface 注释。
+          document.getElementById('renderer-boot')?.remove()
         } catch {
           // 忽略
         }

@@ -66,7 +66,12 @@ export function setRendererSurface(value: RendererSurface): void {
   surface = value
   if (value === 'app' || value === 'route-error') {
     clearTimeout(bootTimer)
-    document.getElementById('renderer-boot')?.remove()
+    // ★ r65：**不要**在这里同步移除 #renderer-boot。
+    //   createRoot().render() 只是把工作排进 React 调度队列，此刻首帧还没提交；
+    //   而 index.tsx 的 revealBootGuard 要到两次 rAF 之后才摘 html.mtx-booting。
+    //   原来的顺序（这里先删、遮罩后摘）会在两者之间露出一帧"没有 logo、
+    //   #root 又被 visibility:hidden"的空白，深色系统下就是一块窗口底色。
+    //   现在统一交给 revealBootGuard 在"确实画了帧"之后一起处理。
   }
   report()
 }

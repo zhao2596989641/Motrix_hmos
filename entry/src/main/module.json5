@@ -56,9 +56,11 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
       },
       {
-        // 端侧要 exec 随包 ELF（aria2c / finalize-fs）：不声明时会以"加载失败"形态出现
+        // 端侧要 exec 随包 ELF（aria2c / finalize-fs / ffmpeg）：不声明时会以"加载失败"形态出现
         "name": "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE",
-        "reason": "$string:perm_internet_reason",
+        // r65：原来复用了 perm_internet_reason（"用于下载文件与访问网络"），
+        // 与这条权限的实际用途完全无关，用户看到的权限理由会莫名其妙。
+        "reason": "$string:perm_external_native_code_reason",
         "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
       },
       {

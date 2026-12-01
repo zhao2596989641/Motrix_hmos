@@ -1312,6 +1312,14 @@
       "launchAtStartupDesc": "Tự động khởi động Motrix khi bạn đăng nhập.",
       "linuxAutostartDesc": "Thiết lập khởi động khi đăng nhập trong môi trường máy tính để bàn của bạn.",
       "linuxAutostartGuide": "Xem hướng dẫn thiết lập",
+      "harmonyAutostartDesc": "HarmonyOS does not let apps enable auto-start themselves. Add Motrix in Settings → Apps & services → App launch management.",
+      "harmonyAutostartOpen": "Open system settings",
+      "harmonyAutostartUnsupportedHint": "This device does not support auto-start (PC/2in1 only).",
+      "harmonyAutostartStatus": {
+        "enabled": "Current status: enabled",
+        "disabled": "Current status: not enabled",
+        "unsupported": "Current status: unsupported"
+      },
       "showMainWindowAtLogin": "Hiện cửa sổ khi đăng nhập",
       "showMainWindowAtLoginDesc": "Ẩn khi chọn “{{mode}}”.",
       "defaultSaveDir": "Thư mục tải xuống mặc định",
@@ -1945,6 +1953,16 @@
         "linuxActionFailed": "Không thể cập nhật ứng dụng mặc định trên Linux. Hãy kiểm tra cài đặt môi trường màn hình nền."
       },
       "browser": {
+        "harmony": {
+          "title": "Connect to Motrix on this device (HarmonyOS)",
+          "stepInstall": "Install the Chromium build of Motrix Extension in Huawei Browser or Haitai Browser (use Developer mode with the unpacked build if the store is unreachable).",
+          "stepAddServer": "Open the extension → Settings → add a remote Motrix Server and paste the address above.",
+          "stepPair": "Approve the pairing request in Motrix, then type the 8-character pairing code into the extension.",
+          "sideloadNote": "An unpacked extension has a different ID than the store build. Add that ID under Trusted extensions below, otherwise pairing is rejected.",
+          "notRunning": "The extension channel is not running yet: enable “Allow browser extensions to send downloads” above, then restart Motrix.",
+          "copy": "Copy",
+          "copied": "Copied"
+        },
         "title": "Tiện ích mở rộng trình duyệt",
         "masterSwitch": "Kết nối tiện ích mở rộng trình duyệt",
         "masterSwitchDesc": "Gửi nội dung tải xuống từ trang web đến Motrix bằng tiện ích mở rộng trình duyệt.",
@@ -2481,6 +2499,7 @@
   },
   "plugins": {
     "title": "Tiện ích",
+    "runtimeUnavailable": "Plugins need the embedded QuickJS sandbox, which is unavailable in this HarmonyOS build (the on-device Node runtime has no WebAssembly). Installed plugins are kept but stay inactive, so downloads are not affected. A follow-up round will evaluate a native sandbox.",
     "empty": "Chưa cài tiện ích nào.",
     "errors_other": "{{count}} lỗi",
     "status": {
@@ -2989,7 +3008,12 @@
     "engineRestartRequired": {
       "title": "Khởi động lại bộ máy tải xuống để áp dụng cài đặt",
       "body": "Cài đặt của bạn đã được lưu. Hãy khởi động lại bộ máy tải xuống khi thuận tiện.",
-      "restartNow": "Khởi động lại ngay"
+      "restartNow": "Khởi động lại ngay",
+      "restartingTitle": "Restarting the download engine…",
+      "restartingBody": "Stopping aria2 and starting it again. This takes a few seconds.",
+      "restartDoneTitle": "Download engine restarted",
+      "restartDoneBody": "New settings are now in effect.",
+      "restartFailedTitle": "Failed to restart the download engine"
     },
     "dnsFallback": {
       "title": "{{name}} đã thử lại bằng DNS hệ thống",

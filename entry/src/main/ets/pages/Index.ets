@@ -23,7 +23,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { MotrixHost, HostReady, StartOutcome } from '../runtime/MotrixHost';
-import { acquireHost } from '../runtime/HostBoot';
+import { acquireHost, resetHostBootIfDead } from '../runtime/HostBoot';
 import { PlatformActions } from '../runtime/PlatformActions';
 import { shouldBlockDrag } from '../runtime/WindowState';
 import { NotificationPoller, SystemNotifier } from '../runtime/SystemNotifier';
@@ -50,9 +50,31 @@ struct Index {
   /** 是否已经让 Web 去加载真实 URL（否则 onPageEnd 属于预热页 about:blank） */
   private appLoadRequested: boolean = false;
   private retryCount: number = 0;
-  private static readonly AUTO_RETRY_MAX: number = 6;
+  // ★ r65：重试预算 6 → 2。
+  //   原来 6 次重试 × 每次 waitReady 上限 120s ≈ 14 分钟卡在只有 logo 的开屏页，
+  //   而 LOAD_TIMEOUT_MS 只管 loadUrl 之后、管不到 BOOTING 阶段 ⇒ 用户体感就是"启动卡死"。
+  //   READY_TIMEOUT_MS 已同步收到 45s，最坏 3 × 45s ≈ 2.3 分钟就给出错误页（可重试）。
+  private static readonly AUTO_RETRY_MAX: number = 2;
+  /**
+   * 当前构建轮次（r65 起集中定义）。
+   *
+   * 为什么要有：原来 `===== Index.aboutToAppear ===== build=r31` 和
+   * `MOTRIX-DRAG build=r31` 两处各写死一个字符串，r31 之后忘记改，
+   * 到 r64 的实机日志里 134 次启动**全部**写 r31 ⇒ 排障时根本判断不了日志来自哪一版
+   * （本轮审查就被它误导过一次）。现在只在这里改一处。
+   */
+  private static readonly BUILD_TAG: string = 'r66';
+  /** arkts-diag.log 的体积上限（超过就保留后半段） */
+  private static readonly DIAG_MAX_BYTES: number = 2 * 1024 * 1024;
   // 诊断日志落盘目录（ArkTS 的 hilog 在本机 hilog 缓冲里经常捞不到，落文件最可靠）
   private filesDir: string = '';
+  /** 长期持有的 diag 文件句柄（避免每行 open/close） */
+  private diagFile: fs.File | null = null;
+  /** 写入计数，用来节流 stat/轮转检查 */
+  private diagWriteCount: number = 0;
+  /** 加载看门狗与重试定时器句柄（r65：页面销毁时要清掉，否则回调还会操作已销毁的页面） */
+  private loadWatchdogTimer: number = -1;
+  private retryTimer: number = -1;
   /** document start 注入的脚本（见 buildPlatformScript） */
   private platformScript: string = '';
   /** 系统能力（在文件夹中显示 / 打开文件 / 打开外链） */
@@ -102,7 +124,15 @@ struct Index {
     const context = getContext(this) as common.UIAbilityContext;
     this.filesDir = context.filesDir;
     try {
-      webview.WebviewController.setWebDebuggingAccess(true);
+      // ★ r65：只在 debug 包开 Web 调试。
+      //   SDK 原文建议"正式版本不要开启"（开启后可通过 DevTools 检查甚至修改页面内部状态，
+      //   而本应用页面跟 127.0.0.1:21420 同源、会话 cookie 就在 cookie store 里）。
+      //   本仓已有 applicationInfo.debug 门控的惯例（见 MotrixHost 的 MOTRIX_DEV_DUMP）。
+      const debug = context.applicationInfo.debug;
+      webview.WebviewController.setWebDebuggingAccess(debug);
+      if (debug) {
+        this.appendDiag('web debugging enabled (debug build)');
+      }
     } catch (error) {
       const err = error as BusinessError;
       this.appendDiag(`setWebDebuggingAccess failed: ${err.message}`);
@@ -120,7 +150,7 @@ struct Index {
     this.hostStart = boot.start;
     this.platformScript = this.buildPlatformScript();
     this.appendDiag(
-      `===== Index.aboutToAppear ===== build=r31 platform language=${this.systemLanguage} colorMode=${this.systemColorMode} code=${this.systemColorModeCode}`
+      `===== Index.aboutToAppear ===== build=${Index.BUILD_TAG} platform language=${this.systemLanguage} colorMode=${this.systemColorMode} code=${this.systemColorModeCode}`
     );
     this.boot();
   }
@@ -130,6 +160,13 @@ struct Index {
    *
    * 【为什么必须落文件】本机 hilog 缓冲轮转很快，排查"卡在加载页"这类问题时，
    * 事后 `hilog -x` 里常常一条 MOTRIX-WEB 都没有；写到应用自己的 filesDir 才能事后取证。
+   *
+   * 【r65 三处修正】
+   *  1. **轮转**：原来永不截断，实机日志跨 2 天/跨多个版本累积到 177KB+、
+   *     新旧版本混在一起，根本分不清哪行是哪一版。现在超过上限就把后半段留下。
+   *  2. **复用 fd**：原来每行都 open+write+close，而 `onConsole` 每条 web console
+   *     都会触发一次 —— 页面 console 一刷屏就在 UI 线程上反复做文件系统调用。
+   *  3. **失败时不抛**：保留原行为。
    */
   private appendDiag(line: string): void {
     hilog.info(DOMAIN, TAG, '%{public}s', line);
@@ -138,15 +175,68 @@ struct Index {
     }
     try {
       const path = `${this.filesDir}/arkts-diag.log`;
-      const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.APPEND);
-      // r53：本地时间（上游/旧实现用 toISOString ⇒ UTC，北京时间会早 8 小时）
+      this.rotateDiagIfNeeded(path);
+      if (this.diagFile === null) {
+        this.diagFile = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.APPEND);
+      }
       const now = new Date();
       const pad2 = (value: number): string => value < 10 ? `0${value}` : `${value}`;
       const stamp = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}.${now.getMilliseconds() < 100 ? (now.getMilliseconds() < 10 ? `00${now.getMilliseconds()}` : `0${now.getMilliseconds()}`) : `${now.getMilliseconds()}`}`;
-      fs.writeSync(file.fd, `${stamp} ${line}\n`);
-      fs.closeSync(file);
+      fs.writeSync(this.diagFile.fd, `${stamp} ${line}\n`);
     } catch (error) {
-      // 诊断失败不能影响主流程
+      // 诊断失败不能影响主流程：把 fd 丢掉，下一次重开
+      this.diagFile = null;
+    }
+  }
+
+  /**
+   * arkts-diag.log 轮转（r65）。
+   *
+   * 超过 DIAG_MAX_BYTES 就只保留后半段，并在文件头写一行分隔标记。
+   * 每 ~1MB 才 stat 一次，不会造成持续开销（用一个累积计数器节流）。
+   */
+  private rotateDiagIfNeeded(path: string): void {
+    this.diagWriteCount += 1;
+    if (this.diagWriteCount % 512 !== 0) {
+      return;
+    }
+    try {
+      const stat = fs.statSync(path);
+      if (stat.size <= Index.DIAG_MAX_BYTES) {
+        return;
+      }
+      const keepBytes = Math.floor(Index.DIAG_MAX_BYTES / 2);
+      const start = stat.size - keepBytes;
+      const readFile = fs.openSync(path, fs.OpenMode.READ_ONLY);
+      const buffer = new ArrayBuffer(keepBytes);
+      fs.readSync(readFile.fd, buffer, { offset: start, length: keepBytes });
+      fs.closeSync(readFile);
+      const tail = bufferToString(buffer);
+      // 丢掉可能被截断的第一行
+      const firstBreak = tail.indexOf('\n');
+      const body = firstBreak >= 0 ? tail.slice(firstBreak + 1) : tail;
+      if (this.diagFile !== null) {
+        fs.closeSync(this.diagFile);
+        this.diagFile = null;
+      }
+      const out = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      fs.writeSync(out.fd, `----- arkts-diag 轮转（旧内容超过 ${Math.floor(Index.DIAG_MAX_BYTES / 1024)}KB，仅保留后半） -----\n` + body);
+      fs.closeSync(out);
+      this.appendDiagRaw(`diag log rotated, was ${stat.size} bytes`);
+    } catch (error) {
+      // 轮转失败不影响主流程（继续追加即可）
+    }
+  }
+
+  /** 轮转提示本身也要落盘，但不能递归触发轮转 */
+  private appendDiagRaw(line: string): void {
+    try {
+      if (this.diagFile === null) {
+        return;
+      }
+      fs.writeSync(this.diagFile.fd, `${line}\n`);
+    } catch (error) {
+      this.diagFile = null;
     }
   }
 
@@ -185,7 +275,7 @@ struct Index {
   state.language = ${JSON.stringify(language)};
   state.colorMode = ${JSON.stringify(colorMode)};
   // 移植轮次：关于页用它显示 "HarmonyOS Port rNN" 徽章
-  state.portVersion = 'r64';
+  state.portVersion = '${Index.BUILD_TAG}';
   // 开机自启状态：'enabled' | 'disabled' | 'unsupported' | 'unknown'
   // 设置页据此显示「已开启 / 未开启 / 设备不支持」+ 跳转系统设置的按钮。
   state.autoStartup = ${JSON.stringify(autoStartup)};
@@ -264,16 +354,22 @@ struct Index {
     if (values.language) state.language = values.language;
     if (values.colorMode) {
       state.colorMode = values.colorMode;
+      // 只把"系统色变了"通过 matchMedia 补丁告诉渲染层，**不动 html.class**。
+      // next-themes 在 theme='system' 时会自己响应并写 class；
+      // 而用户显式选了浅色/深色时它不该被系统值覆盖 —— 原来这里无条件
+      // applyThemeClass() 会强抢用户的显式选择，且 next-themes 之后不会自愈
+      // （setTheme 同值不重放 class），页面就一直停在错误的主题上。
       pool.forEach(function (mql) { mql._fire(); });
     }
     if (values.autoStartup) state.autoStartup = values.autoStartup;
-    applyThemeClass();
     if (typeof window.__motrixApplyPlatform === 'function') {
       try { window.__motrixApplyPlatform(values); } catch (e) {}
     }
     // 渲染层监听这个事件来刷新"平台值"（例如设置页里的开机自启状态）
     try { window.dispatchEvent(new CustomEvent('motrix-platform-change')); } catch (e) {}
   };
+  // 首帧必须先把 class 摆对（此时 React 还没挂载，next-themes 没机会生效），
+  // 否则深色系统下会先白一帧。之后运行期一律不再从这里改。
   applyThemeClass();
   if (typeof window.__motrixApplyPlatform === 'function') {
     try { window.__motrixApplyPlatform({ language: state.language, colorMode: state.colorMode }); } catch (e) {}
@@ -310,11 +406,25 @@ struct Index {
     installBootGuard();
   }
   // 诊断：把"第一帧到底是什么语言"记下来，下次一闪就有证据
+  //
+  // r65：原来打的是 settingsLocale=? 这个永远填不上的占位符，而首帧闪语言
+  // 最需要区分的恰恰是"设置里存了什么语言"。这里读 i18next 自己写的缓存键
+  // （以及本工程可能使用的设置键），拿不到才回 '?'。
+  function settingsPrevLocale() {
+    try {
+      var keys = ['i18nextLng', 'motrix-language', 'motrix.settings.language'];
+      for (var i = 0; i < keys.length; i++) {
+        var v = localStorage.getItem(keys[i]);
+        if (typeof v === 'string' && v.length > 0) return v.slice(0, 32);
+      }
+    } catch (e) {}
+    return '?';
+  }
   function snapshotBoot(tag) {
     try {
       var text = document.body ? String(document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 140) : '';
       console.log('MOTRIX-BOOT ' + tag + ' lang=' + document.documentElement.lang +
-        ' injected=' + String(state.language || '') + ' settingsLocale=? text=' + text);
+        ' injected=' + String(state.language || '') + ' settingsPrevLocale=' + settingsPrevLocale() + ' text=' + text);
     } catch (e) {}
   }
   if (document.readyState === 'loading') {
@@ -439,7 +549,7 @@ struct Index {
       }
       var wrapper = document.querySelector('[data-slot="sidebar-wrapper"]');
       var state = wrapper !== null ? String(wrapper.getAttribute('data-state')) : 'none';
-      console.log('MOTRIX-DRAG build=r31 ' + tag + ' left=' + b.left + ' right=' + b.right + ' width=' + w + ' winctl=' + WINCTL_W + ' sidebar=' + state + ' path=' + location.pathname);
+      console.log('MOTRIX-DRAG build=' + Index.BUILD_TAG + ' ' + tag + ' left=' + b.left + ' right=' + b.right + ' width=' + w + ' winctl=' + WINCTL_W + ' sidebar=' + state + ' path=' + location.pathname);
     } catch (e) {}
   }
   function startWindowDrag() {
@@ -550,6 +660,17 @@ struct Index {
   //   · 头部 padding 有 transition，收起/展开的滑动动画保留。
   // 这里只剩 Toast（右上角横条）的定位：它不在页头里，需要单独挪。
   var AVOID_CSS = [
+    // ★ r65：第三段开屏（#renderer-boot，React 挂载前）的深色样式原来只写在
+    //   index.html 的 @media (prefers-color-scheme: dark) 里，而 ArkWeb 恒报浅色、
+    //   注入脚本只补丁了 JS 的 matchMedia —— CSS 媒体查询不受影响 ⇒ 深色系统下
+    //   这一段一直是 #ffffff80 浅底配浅色 logo，整段发灰。
+    //   首帧我们已经在 html 上摆好了 dark/light class，直接用 class 选择器覆盖。
+    'html.dark #renderer-boot{',
+    '  background:#1b1b1f !important;',
+    '}',
+    'html.dark #renderer-boot-logo{',
+    '  background:currentColor;',
+    '}',
     // 把三键宽度落成 PanelShell 紧凑态页头真正消费的那个变量。
     // 选择器用 :root .web-window-chrome 提高特异性，并加 !important，
     // 否则会被 .web-window-chrome 自己那条 24px 声明挡住。
@@ -798,14 +919,19 @@ struct Index {
     if (this.launchUrl.length === 0) {
       return;
     }
-    const language = this.systemLanguage.length > 0 ? this.systemLanguage : 'zh-Hans';
+    // ★ r65：系统语言读不到时**不要**推一个假值。
+    //   原来兜底写 'zh-Hans'，而注入脚本那边兜底是 'en-US' —— 两处不一致，
+    //   英文系统一旦 getSystemLanguage() 失败，任何一次外观变化都会把页面强推成中文。
+    //   现在为空就不带 language 字段（渲染层只更新 colorMode，语言保持原样）。
+    const language = this.systemLanguage.length > 0 ? this.systemLanguage : '';
     const colorMode = this.resolveColorMode();
-    const script = `window.__motrixSetPlatform && window.__motrixSetPlatform(${JSON.stringify({
-      language: language,
-      colorMode: colorMode,
-    })});`;
+    // ArkTS 不允许给 Record<string,string> 直接赋对象字面量（arkts-no-untyped-obj-literals），
+    // 所以这里直接拼出要传给注入脚本的 JSON 片段。
+    const colorJson = JSON.stringify(colorMode);
+    const languageJson = language.length > 0 ? `,"language":${JSON.stringify(language)}` : '';
+    const script = `window.__motrixSetPlatform && window.__motrixSetPlatform({colorMode:${colorJson}${languageJson}});`;
     this.appendDiag(
-      `push platform -> language=${language} colorMode=${colorMode || '(unknown)'} code=${this.systemColorModeCode}`
+      `push platform -> language=${language.length > 0 ? language : '(keep)'} colorMode=${colorMode || '(unknown)'} code=${this.systemColorModeCode}`
     );
     try {
       this.controller.runJavaScript(script).catch((error: BusinessError) => {
@@ -882,7 +1008,9 @@ struct Index {
 
   /** 超过 LOAD_TIMEOUT_MS 仍在 LOADING ⇒ 主动重新导航（ArkUI 的 src 没变不会自动重载） */
   private armLoadWatchdog(): void {
-    setTimeout(() => {
+    this.clearLoadWatchdog();
+    this.loadWatchdogTimer = setTimeout(() => {
+      this.loadWatchdogTimer = -1;
       if (this.phase !== Phase.LOADING) {
         return;
       }
@@ -893,11 +1021,25 @@ struct Index {
         const err = error as BusinessError;
         this.appendDiag(`watchdog loadUrl failed: ${err.message}`);
       }
-    }, LOAD_TIMEOUT_MS);
+    }, LOAD_TIMEOUT_MS) as number;
+  }
+
+  /** 取消加载看门狗（r65） */
+  private clearLoadWatchdog(): void {
+    if (this.loadWatchdogTimer >= 0) {
+      clearTimeout(this.loadWatchdogTimer);
+      this.loadWatchdogTimer = -1;
+    }
   }
 
   aboutToDisappear(): void {
-    // 页面销毁不等于退出应用；真正的停止由 EntryAbility 的退出链负责
+    // 页面销毁不等于退出应用；真正的停止由 EntryAbility 的退出链负责。
+    // 但**本页面自己**挂的定时器必须清掉，否则销毁后回调还会去操作 controller / @State。
+    this.clearLoadWatchdog();
+    if (this.retryTimer >= 0) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = -1;
+    }
     this.notificationPoller?.stop();
   }
 
@@ -993,9 +1135,26 @@ struct Index {
       this.launchUrl = '';
       this.appLoadRequested = false;
       this.appendDiag(`retry ${this.retryCount}/${Index.AUTO_RETRY_MAX}: ${message}`);
-      setTimeout(() => {
+      if (this.retryTimer >= 0) {
+        clearTimeout(this.retryTimer);
+      }
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = -1;
+        // ★ r65：Node 线程已退出时，两处缓存（HostBoot.startPromise / 本页 hostStart）
+        //   都必须清掉 —— 否则"重试"拿到的还是那个已经失败的 Promise，点多少次都
+        //   只会立刻复现同一错误，用户只能整应用重启。
+        if (resetHostBootIfDead()) {
+          try {
+            const context = getContext(this) as common.UIAbilityContext;
+            this.hostStart = acquireHost(context).start;
+            this.appendDiag('retry: 已复位宿主启动闸门，重新 start');
+          } catch (error) {
+            const err = error as BusinessError;
+            this.appendDiag(`retry: 复位后重新 acquireHost 失败: ${err.message}`);
+          }
+        }
         this.boot();
-      }, 600 * this.retryCount);
+      }, 600 * this.retryCount) as number;
       return;
     }
     this.phase = Phase.ERROR;

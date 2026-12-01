@@ -43,12 +43,19 @@ export async function openTaskFile(
 }
 
 export async function revealTaskFolder(
-  task: { id: string; name: string; diskPath?: string },
+  task: { id: string; name: string; diskPath?: string; finalPath?: string },
   t: TFunction
 ): Promise<void> {
-  // HarmonyOS 移植：同上，交给原生壳
-  if (task.diskPath && supportsHostFileActions()) {
-    revealPathInHost(task.diskPath)
+  // HarmonyOS 移植：同上，交给原生壳。
+  //
+  // r66：原来只认 `diskPath`，于是**已完成的任务点"在文件夹中显示"什么都不发生**
+  // —— 完成时 `.motrix` 半成品被 rename 成最终文件，部分流程里 `diskPath` 会被清空，
+  // 而 `canRevealTaskFolder` 在菜单渲染阶段读的又是 `diskPath`，两边一起落空。
+  // 现在按 finalPath → diskPath 取"权威路径"：finalPath 是最终落盘位置，
+  // diskPath 只在下载中/中止时才有意义。
+  const target = task.finalPath || task.diskPath
+  if (target && supportsHostFileActions()) {
+    revealPathInHost(target)
     return
   }
   try {

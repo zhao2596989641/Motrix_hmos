@@ -13,9 +13,16 @@
  *   · 不引入新的权限要求（want + startAbility 都是普通应用可用）。
  */
 
-import { common, Want } from '@kit.AbilityKit';
+import { common, OpenLinkOptions, Want } from '@kit.AbilityKit';
+import { promptAction } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import {
+  ActionResult,
+  openFileWithDefaultApp,
+  RevealHost,
+  revealInFolder,
+} from './FileReveal';
 
 const DOMAIN = 0x0000;
 const TAG = 'MOTRIX-ACTION';
@@ -23,10 +30,7 @@ const TAG = 'MOTRIX-ACTION';
 /** 我们自定义的动作前缀：motrix-action://reveal?path=... */
 export const MOTRIX_ACTION_SCHEME = 'motrix-action://';
 
-export interface ActionResult {
-  ok: boolean;
-  note: string;
-}
+export { ActionResult };
 
 /**
  * 解析动作 URL。
@@ -74,11 +78,19 @@ export class PlatformActions {
         handler();
       }
     } else if (action === 'reveal') {
-      void this.revealInFolder(args.path ?? '');
+      // ★ r65：失败必须让用户看见。原来 `void` 掉 ActionResult —— 路径不存在 /
+      // 文件管理器不接受 file:// / 权限不足时，用户点了"在文件夹中显示"毫无反应，
+      // 也没有任何可见日志（hilog 用户看不到）。
+      // ★ r66：真正的坏因是 URI 拼错（少了属主包名），实现已挪到 FileReveal.ets。
+      this.notifyIfFailed(revealInFolder(this.host(), args.path ?? ''), '无法在文件管理器中显示');
     } else if (action === 'open') {
-      void this.openFile(args.path ?? '');
+      const target = args.path ?? '';
+      this.notifyIfFailed(
+        openFileWithDefaultApp(this.host(), target, this.guessMime(target)),
+        '无法打开该文件'
+      );
     } else if (action === 'external') {
-      void this.openExternal(args.url ?? '');
+      this.notifyIfFailed(this.openExternal(args.url ?? ''), '无法打开外部链接');
     } else if (action === 'autostart') {
       void this.openAutoStartupSettings();
     } else {
@@ -88,43 +100,59 @@ export class PlatformActions {
   }
 
   /**
-   * 在系统文件管理器中显示文件/目录。
+   * 动作失败时弹一条系统 toast（r65）。
    *
-   * 做法：给文件管理器发 `viewData` want，uri 用 file:// 形式。
-   * 各版本文件管理器对"定位到具体文件"支持不一，所以：
-   *   1) 先带 uri 尝试定位；
-   *   2) 失败则退化为"打开所在目录"。
-   * 两条都不成时返回失败，由调用方 toast。
+   * 为什么不走渲染层回执：`motrix-action://` 是 iframe 单向触发，没有回调通道；
+   * 而"点了按钮却毫无反应"是最难受的体验 —— 直接用壳层的 promptAction 告诉用户就够了。
    */
-  async revealInFolder(path: string): Promise<ActionResult> {
-    if (path.length === 0) {
-      return { ok: false, note: '空路径' };
-    }
-    const directory = this.dirnameOf(path);
-    // ① 首选：把文件 uri 交给文件管理器（多数实现会定位到该文件）
-    const withFile = await this.startFileManager(`file://${encodeURI(path)}`);
-    if (withFile.ok) {
-      return withFile;
-    }
-    // ② 退化：打开所在目录
-    const withDir = await this.startFileManager(`file://${encodeURI(directory)}`);
-    if (withDir.ok) {
-      return withDir;
-    }
-    return { ok: false, note: `无法打开文件管理器（${withDir.note}）` };
+  private notifyIfFailed(pending: Promise<ActionResult>, label: string): void {
+    pending
+      .then((result: ActionResult) => {
+        if (result.ok) {
+          return;
+        }
+        hilog.warn(DOMAIN, TAG, '%{public}s: %{public}s', label, result.note);
+        try {
+          promptAction.showToast({ message: label, duration: 2200 });
+        } catch (error) {
+          // toast 失败不影响主流程
+        }
+      })
+      .catch((error: Error) => {
+        hilog.warn(DOMAIN, TAG, '%{public}s threw: %{public}s', label, error.message);
+        try {
+          promptAction.showToast({ message: label, duration: 2200 });
+        } catch (toastError) {
+          // 忽略
+        }
+      });
   }
 
-  /** 用系统默认应用打开文件 */
+  /**
+   * 在系统文件管理器中显示文件/目录。
+   *
+   * r66 起实现挪到 `FileReveal.ets`（托盘面板是另一个进程、另一种 context，
+   * 两边必须用同一套 URI 规则）。这里保留同名方法只为兼容旧调用点。
+   */
+  async revealInFolder(path: string): Promise<ActionResult> {
+    return revealInFolder(this.host(), path);
+  }
+
+  /** 用系统默认应用打开文件（r66：实现同上，修正了 URI 缺属主包名的问题） */
   async openFile(path: string): Promise<ActionResult> {
-    if (path.length === 0) {
-      return { ok: false, note: '空路径' };
-    }
-    const want: Want = {
-      action: 'ohos.want.action.viewData',
-      uri: `file://${encodeURI(path)}`,
-      type: this.guessMime(path),
+    return openFileWithDefaultApp(this.host(), path, this.guessMime(path));
+  }
+
+  /** 把 UIAbilityContext 适配成 FileReveal 需要的两个能力 */
+  private host(): RevealHost {
+    return {
+      openLink: (link: string, options: OpenLinkOptions): Promise<void> => {
+        return this.context.openLink(link, options);
+      },
+      startAbility: (want: Want): Promise<void> => {
+        return this.context.startAbility(want);
+      },
     };
-    return this.startWant(want, '打开文件');
   }
 
   /** 用系统浏览器打开 http(s) 外链 */
@@ -187,26 +215,6 @@ export class PlatformActions {
 
   // ── 内部 ──────────────────────────────────────────────────────────────────
 
-  private async startFileManager(uri: string): Promise<ActionResult> {
-    // 文件管理器 bundle 名在不同发行版可能不同，按顺序尝试
-    const candidates = ['com.huawei.hmos.filemanager', 'com.ohos.filemanager'];
-    let lastNote = '';
-    for (const bundleName of candidates) {
-      const want: Want = {
-        bundleName: bundleName,
-        action: 'ohos.want.action.viewData',
-        uri: uri,
-        entities: ['entity.system.default'],
-      };
-      const result = await this.startWant(want, '文件管理器');
-      if (result.ok) {
-        return result;
-      }
-      lastNote = result.note;
-    }
-    return { ok: false, note: lastNote };
-  }
-
   private startWant(want: Want, label: string): Promise<ActionResult> {
     return new Promise((resolve) => {
       try {
@@ -225,11 +233,6 @@ export class PlatformActions {
         resolve({ ok: false, note: err.message });
       }
     });
-  }
-
-  private dirnameOf(path: string): string {
-    const slash = path.lastIndexOf('/');
-    return slash > 0 ? path.slice(0, slash) : path;
   }
 
   /** 粗略的 MIME 推断：鸿蒙的默认应用匹配对 type 比较宽容，给 application/octet-stream 也能打开 */
