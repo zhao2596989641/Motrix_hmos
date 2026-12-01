@@ -519,8 +519,13 @@ struct TrayPanel {
       .then((result) => {
         if (result.ok) {
           hilog.info(DOMAIN, TAG, 'open location ok: %{public}s', result.note);
-          // 面板是浮层：定位到文件管理器之后就该收起，否则它会盖在新的窗口上
-          this.publishOpen();
+          // ★ r69：**不能**在这里 publishOpen()。
+          //   那个事件的语义是「把主窗口拉到前台」（EntryAbility.setupTrayEvents 收到就
+          //   restoreMainWindow）—— 原来借它顺手"收起面板"，结果用户从托盘点
+          //   「打开文件位置」时主窗口先弹出来、然后才开文件管理器，
+          //   日志可证：每次 open location 之后紧跟 `tray event: …tray.open` + `main window shown`。
+          //   面板是浮层，要收起就只终止自己这个扩展会话，不碰主窗口。
+          this.dismissPanel(context);
           return;
         }
         hilog.warn(DOMAIN, TAG, 'open location failed: %{public}s', result.note);
@@ -530,6 +535,27 @@ struct TrayPanel {
         hilog.warn(DOMAIN, TAG, 'open location threw: %{public}s', error.message);
         this.toast('无法打开文件位置');
       });
+  }
+
+  /**
+   * 收起托盘面板（r69）。
+   *
+   * 只结束本扩展的会话（`UIExtensionContext.terminateSelf()`），**不会**拉起主窗口。
+   * 系统下次点托盘图标会重新创建会话（`TrayStatusBarAbility.onSessionCreate`）。
+   * 失败只记日志：面板不收起的观感问题，远小于误开主窗口。
+   */
+  private dismissPanel(context: common.UIExtensionContext): void {
+    try {
+      context.terminateSelf()
+        .then(() => {
+          hilog.info(DOMAIN, TAG, 'tray panel dismissed after reveal');
+        })
+        .catch((error: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'terminateSelf failed: %{public}s', error.message);
+        });
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'terminateSelf threw: %{public}s', (error as Error).message);
+    }
   }
 
   /** 面板内的轻提示（失败兜底用，正常路径不打扰用户） */
