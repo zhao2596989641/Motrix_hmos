@@ -100,3 +100,43 @@
 `onSystemConfigurationUpdated.onColorModeUpdated mode=?`、`publishSystemAppearance` 的 code、
 `Index.aboutToAppear` 的 colorMode/code、`push platform ->` 的时机与值。
 拿到日志前**不改代码**（避免在没定位的情况下碰主题链路）。
+
+---
+
+## 2026-12-01 · r67：定位并修复「跟随系统颜色模式不跟随」
+
+**现象**（维护者原话）：系统切换颜色模式后，软件内不跟着切换；必须在软件内把颜色模式
+切换成别的再切换回「跟随系统」，才会变成正确的颜色。
+
+**定位过程**（不用真机，jsdom 里复现）：
+
+1. 用 `vendor/motrix/node_modules` 里的 jsdom + react + **项目实际安装的 next-themes 0.4.6**，
+   把 Index.ets 的 document-start 注入脚本原样抽出来执行，再挂 `ThemeProvider defaultTheme="system" enableSystem`；
+2. 模拟 ArkTS 运行期推送 `window.__motrixSetPlatform({colorMode:'light'})`：
+   页面 class **仍是 dark**、`systemTheme` 仍是 dark —— 症状 1:1 复现；
+3. 手动 `setTheme('dark')` → `setTheme('system')`：class 变 light —— 与维护者描述的
+   "切走再切回才正确"完全一致；
+4. 插桩发现：next-themes 调用的是**旧接口** `mql.addListener(A)`（单参数），
+   而注入脚本把 `addListener` 别名成了 `addEventListener(type, fn)` ⇒
+   `A` 落在 `type` 参数上、不等于 `'change'` ⇒ **监听器被静默丢弃**（`_listeners.length === 0`）。
+
+**修法**：`Index.ets` 注入脚本里按各自签名分别实现
+`addListener(fn)` / `removeListener(fn)` 和 `addEventListener('change', fn)`。
+用户显式选浅/深色时仍不会被系统值覆盖（r65 A6 行为保留）。
+
+**为什么现在才爆**：该别名从 r64 甚至更早就存在，但 r65 之前每次推送都会
+`applyThemeClass()` 直接改 `<html class>`，把坏监听器掩盖了；r65 的 A6 修复删掉运行期
+`applyThemeClass()` 后，matchMedia 事件链成为唯一通道，缺陷才变成用户可见。
+
+**证据 / 回归**：
+- 新增 `scripts/test-theme-injection.mjs`：抽取注入脚本 + 真实 next-themes，2 场景
+  （system 跟随 / 显式深色不被覆盖）全绿。
+- **负向验证**：把源码临时改回 `mql.addListener = mql.addEventListener;`，该测试必红
+  （`FAIL 系统切到 light 后页面没跟随`）；恢复后全绿。说明测试确实能抓住此 bug。
+- 顺手踩到并修复了一个测试环境坑：`react-dom` / `next-themes` 在**模块求值期**探测
+  `window`，必须在 jsdom 建好、全局补齐之后再 require/import，否则会落到 SSR 分支假红；
+  Node 26 自带实验性 `localStorage`，也要用 jsdom 的覆盖掉，否则"显式深色"场景假红。
+
+**产物**：r67（`2.4.5.67` / `240500067`），待维护者真机验证：
+① 系统切深/切浅，应用应**立即**跟随且双向都跟；② 显式选深色时系统切浅不应覆盖；
+③ 冷启动主题正确；④ 不再需要"切走再切回"。

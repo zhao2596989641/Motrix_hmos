@@ -3,6 +3,30 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r67 · 修复「跟随系统颜色模式」运行期不生效（2026-12-01）
+
+> 维护者反馈：系统切换深浅色后，软件内**不跟着变**；必须在软件设置里把颜色模式
+> 切到别的再切回「跟随系统」，才会变成正确的颜色。
+
+- **根因**：ArkTS 注入脚本给 `window.matchMedia('(prefers-color-scheme: …)')` 打的桩
+  把旧接口 `addListener` **别名**成了新接口 `addEventListener`：
+  旧接口签名是 `addListener(fn)`（**单参数**），新接口是 `addEventListener(type, fn)`。
+  别名后调用方传进来的回调落在 `type` 参数上（`!== 'change'`）⇒ 监听器被**静默丢弃**。
+- **谁踩到**：next-themes 0.4.6 的 `useEffect` 用的正是**旧接口** `o.addListener(A)`
+  （见 `node_modules/next-themes/dist/index.mjs`），于是系统换色时它收不到 change 事件，
+  页面停在旧主题；只有设置里手动切一次再切回「跟随系统」触发强制重解析才恢复。
+- **为什么 r65 之后才明显**：r65 的 A6 修复删掉了运行期 `applyThemeClass()`（避免系统值
+  覆盖用户显式选择），这条 matchMedia 事件链成为**唯一**通道；此前每次推送都直接改
+  `<html class>`，把这个坏掉的监听器掩盖了（r64 及更早其实已有该缺陷）。
+- **修法**（`entry/src/main/ets/pages/Index.ets` 注入脚本）：按各自签名分别实现
+  `addListener(fn)` / `removeListener(fn)` 与 `addEventListener('change', fn)`；
+  显式选择的浅色/深色仍不被系统值覆盖（r65 A6 行为保留）。
+- **回归测试**（新增 `scripts/test-theme-injection.mjs`）：把 Index.ets 的注入脚本模板
+  原样抽出，在 jsdom 里挂**项目实际安装的 next-themes**，断言两个场景：
+  ① 系统 dark→light 推送后页面跟随；② 用户显式选 dark 时不被系统值覆盖。
+  已做负向验证：把 `addListener` 改回旧别名后该测试**必红**，证明它真能抓住这个 bug。
+- 版本 `2.4.5.67` / `240500067`；徽章 `HarmonyOS Port r67`。
+
 ## r66 · 托盘「打开文件位置」+ 修复「在文件夹中显示」（2026-12-01）
 
 > 维护者两件事：① 托盘面板完成态的「重新下载」不实用，换成「打开文件位置」；
