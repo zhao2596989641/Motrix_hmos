@@ -3,6 +3,31 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r68 · 三键配色跟随深浅色 + 托盘速度图配色对齐主界面（2026-12-01）
+
+> 维护者 r67 真机反馈两件事：① 系统切深色后右上角三键还是黑的，看不见；
+> ② 托盘面板的速度折线要和主界面一致（下载蓝、上传紫）。
+
+- **三键（窗口装饰按钮）不跟随的根因**：`setDecorButtonStyle({colorMode})` 只在
+  **冷启动** `applyImmersiveWindow()` 里调过一次，而且浅色分支压根没调（指望系统自动匹配）。
+  运行期系统换色走的是 `onSystemConfigurationUpdated → publishColorMode`，那条路只写
+  AppStorage（Web UI 会跟随），**从不重刷原生窗口底色和三键配色** ⇒ 深色底上留着深色键。
+  真机日志可证：`ability-diag.log` 里 `immersive: … dark=…` 只在冷启动出现，
+  18:34:51 / 18:35:04 两次系统换色只有 `onColorModeUpdated` + `push platform`。
+- **修法**：
+  - `ImmersiveWindow.apply()` 冷启动时**深浅两种模式都显式** `setDecorButtonStyle`
+    （`COLOR_MODE_DARK` = 深色底→浅色键；`COLOR_MODE_LIGHT` = 浅色底→深色键，按 SDK 语义）；
+  - `EntryAbility.publishColorMode()` 在运行期换色时同步调 `applyWindowBackground()`，
+    一次刷「窗口底色 + 三键配色」；
+  - 补两处兜底：`onForeground()` / 托盘唤回窗口后，按最近一次已知系统色再刷一次
+    （收进托盘期间换色、或隐藏态调用失败时不会留下陈旧配色）。
+- **托盘速度图配色**：`TrayPanel` 原来用 蓝 `#317AF7` / 橙 `#ED6F21`，与主界面对不上。
+  改为直接对齐主界面 CSS token（`globals.css`：`--chart-1` 下载、`--chart-2` 上传）：
+  - 深色：下载 `#2DC2EB`（`hsl(193 83% 55%)`）、上传 `#7C76F9`（`hsl(243 92% 72%)`）；
+  - 浅色：下载 `#16BBE9`（`hsl(193 83% 50%)`）、上传 `#5D55FC`（`hsl(243 96% 66%)`）；
+  - 下载面积渐变同步换成新下载色的 rgba 变体；顺带 UI 里那两枚「上传/下载」色点也一起对齐。
+- 版本 `2.4.5.68` / `240500068`；徽章 `HarmonyOS Port r68`。
+
 ## r67 · 修复「跟随系统颜色模式」运行期不生效（2026-12-01）
 
 > 维护者反馈：系统切换深浅色后，软件内**不跟着变**；必须在软件设置里把颜色模式

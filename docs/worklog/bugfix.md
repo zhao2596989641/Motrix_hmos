@@ -140,3 +140,37 @@
 **产物**：r67（`2.4.5.67` / `240500067`），待维护者真机验证：
 ① 系统切深/切浅，应用应**立即**跟随且双向都跟；② 显式选深色时系统切浅不应覆盖；
 ③ 冷启动主题正确；④ 不再需要"切走再切回"。
+
+---
+
+## 2026-12-01 · r68：三键配色跟随深浅色 + 托盘速度图配色对齐
+
+**输入**：维护者用新脚本导出 r67 日志（`logs/export-20261201-183514/`，脚本工作正常：
+全量 hilog 9MB、theme-trace 79KB、`_hdc-errors.txt` 里只有几个"文件本来就不存在"的条目）。
+
+**从日志确认的事**（r67 颜色模式修复链路 OK）：
+- 18:34:51 / 18:35:04 两次系统换色：`onConfigurationUpdate` → `onSystemConfigurationUpdated.onColorModeUpdated mode=1/0`
+  → `push platform -> ... colorMode=light/dark` 都出现了 ⇒ ArkTS 推送链路正常、r67 的 jsdom 修复在真机上也该生效。
+- 但同一时刻 `ability-diag.log` 里**没有** `immersive:` 行 —— 该行只在冷启动 `applyImmersiveWindow` 打一次。
+
+**问题 1：右上角三键不跟随**
+- 根因：`setDecorButtonStyle({colorMode})` 只在冷启动调，且浅色分支不调；运行期
+  `publishColorMode` 只写 AppStorage（Web UI 会变），**从不重刷原生窗口底色/三键**
+  ⇒ 切深色后三键停在深色（深底黑键看不见）。
+- 修法：`ImmersiveWindow.apply()` 深浅都显式设；`publishColorMode()` 调
+  `applyWindowBackground()`（底色+三键一起刷）；`onForeground()` 与托盘唤回窗口后
+  按 `lastKnownColorModeCode` 再补刷一次（覆盖"藏托盘期间换色"）。
+- SDK 语义已核对（`@ohos.window.d.ts` DecorButtonStyle.colorMode）：
+  深色底传 `COLOR_MODE_DARK` → 三键变浅色；浅色底传 `COLOR_MODE_LIGHT` → 三键变深色。
+
+**问题 2：托盘速度图配色**
+- 主界面 token：`globals.css` 的 `--chart-1`（下载）/`--chart-2`（上传），
+  深色档 hsl(193 83% 55%) / hsl(243 92% 72%)，浅色档 hsl(193 83% 50%) / hsl(243 96% 66%)。
+- 托盘原来是 `#317AF7` / `#ED6F21`（蓝/橙），已改为逐档对齐：
+  深 `#2DC2EB` / `#7C76F9`，浅 `#16BBE9` / `#5D55FC`；下载面积渐变与两枚色点同步。
+- 新增 `scripts/check-tray-chart-colors.mjs`（4 项）：把 globals.css 的 HSL 换算成 hex
+  与 TrayPanel 调色板比对，主界面 token 一改不同步就红。负向验证过（临时改回橙色 → 必红）。
+
+**产物**：r68（`2.4.5.68` / `240500068`），`verify-hap` 全绿。
+**待维护者真机验证**：① 深/浅两种主题下三键都清晰；② 藏托盘期间换色、唤回后三键正确；
+③ 托盘面板折线为青蓝/蓝紫且与主界面一致；④ r67 的跟随系统回归。
