@@ -63,7 +63,7 @@ struct Index {
    * 到 r64 的实机日志里 134 次启动**全部**写 r31 ⇒ 排障时根本判断不了日志来自哪一版
    * （本轮审查就被它误导过一次）。现在只在这里改一处。
    */
-  private static readonly BUILD_TAG: string = 'r66';
+  private static readonly BUILD_TAG: string = 'r67';
   /** arkts-diag.log 的体积上限（超过就保留后半段） */
   private static readonly DIAG_MAX_BYTES: number = 2 * 1024 * 1024;
   // 诊断日志落盘目录（ArkTS 的 hilog 在本机 hilog 缓冲里经常捞不到，落文件最可靠）
@@ -305,8 +305,22 @@ struct Index {
       var i = mql._listeners.indexOf(fn);
       if (i >= 0) mql._listeners.splice(i, 1);
     };
-    mql.addListener = mql.addEventListener;
-    mql.removeListener = mql.removeEventListener;
+    // ★ r67：**不要**把旧接口别名到新接口。
+    //
+    // 旧版 MediaQueryList 是 addListener(fn) / removeListener(fn)，**只有一个参数**；
+    // addEventListener 是 (type, fn)。原来写成 "addListener = addEventListener"，
+    // 调用方传进来的 fn 落在 type 参数上（!== 'change'）⇒ 监听器被**静默丢弃**。
+    //
+    // 谁踩到了：next-themes 0.4.x 用的是旧接口 addListener(A)（见其 dist/index.mjs 的
+    // useEffect），于是「跟随系统」时系统深浅色变化**永远收不到事件**，页面停在旧主题；
+    // 只有在设置里手动切到别的再切回「跟随系统」触发一次强制重解析才会变对。
+    // r65 删掉运行期 applyThemeClass 后，这条链路成为唯一通道，问题就暴露了。
+    // 回归测试：node scripts/test-theme-injection.mjs（jsdom + 真实 next-themes）。
+    mql.addListener = function (fn) { if (typeof fn === 'function') mql._listeners.push(fn); };
+    mql.removeListener = function (fn) {
+      var i = mql._listeners.indexOf(fn);
+      if (i >= 0) mql._listeners.splice(i, 1);
+    };
     mql.dispatchEvent = function () { return true; };
     mql._fire = function () {
       var event = { matches: mql.matches, media: query, type: 'change' };
