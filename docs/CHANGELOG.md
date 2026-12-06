@@ -3,6 +3,30 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r70 · 日志脚本补齐崩溃取证（faultlog + crash-trace）（2026-12-06）
+
+> 维护者报了"闪退"，导出的日志里却找不到任何崩溃痕迹。本轮不改业务代码，
+> 只把**崩溃/冻屏取证**补进采集脚本，并把这次的判定过程写清楚。
+
+- **本次判定：不是崩溃，是正常退出**。hilog 里 `appspawn` 记录
+  `com.lyldeer.motrix with pid 52855 exit with code:0`（22:56:08.947），
+  且 `PROCESS_KILL` 的 msg 是 `Kill Reason:app exit` 而非 `APP_CRASH`；
+  `jscrash/cppcrash/appfreeze/Fault thread/Stacktrace/SIG*` 全部零命中。
+- **但暴露一条真实异常**：退出链路里 `BackGroundAbility`（托盘挂靠 Ability）被销毁后，
+  **整个进程**（含端侧 Node、aria2c）随之退出。原因是单进程模型 ——
+  `module.json5` 未给任何 Ability/Extension 声明独立 `process`。
+  另：日志证明 `onPrepareToTerminate` **确实会被调用**（22:56:08.894 的
+  `PREPARE_APP_TERMINATE` 检查），此前的代码注释说法需要更正。
+- **脚本新增**（`scripts/gather-logs.sh`）：
+  - 采集 `/data/log/faultlog/{faultlogger,temp}` 下**名字含本包名**的条目
+    （JSCrash / CppCrash / AppFreeze 的真实堆栈在这里，hilog 不保留）；
+  - 新增 `crash-trace.txt`：退出码 / PROCESS_KILL / 崩溃关键字 / PREPARE_APP_TERMINATE 汇总，
+    一眼区分"闪退"与"正常退出"；
+  - 只采本应用条目，避免把整机其他应用的崩溃日志拉回来。
+- 门禁 30 → **33 项**（新增 faultlog 采集、只取本包、crash-trace 生成），并做了 mock 回归。
+- 版本号未变（本轮无端侧行为改动，仍为 `2.4.5.69`）；若真机上确认为 bug，
+  下一轮把后台 Ability 拆独立进程即 r71。
+
 ## r69 · 托盘点「打开文件位置」不再顺带弹出主窗口（2026-12-01）
 
 > 维护者反馈：关掉主窗口只留托盘时，点托盘面板的「打开文件位置」，

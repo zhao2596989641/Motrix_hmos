@@ -205,3 +205,65 @@ UIExtensionAbility 并关闭其窗口，不触碰主窗口）；成功分支改�
 下次抓交互类问题建议 `--start` → 操作 → `--stop`（脚本用法已写在 TESTING.md）。
 
 **产物**：r69（`2.4.5.69` / `240500069`），`verify-hap` 全绿，待真机验证。
+
+---
+
+## 2026-12-06 · 分析"闪退"日志（结论：这次不是崩溃）+ 补采集盲区
+
+**输入**：`logs/export-20261206-225616/`（r69 包，设备 MateBook Pro S / OpenHarmony 7.0.0.130）。
+
+### 结论：本次是**正常退出（exit 0）**，不是崩溃
+
+判据（都在 `hilog-full.txt`，22:56:08.947）：
+
+```
+610 610 W C02C11/appspawn/APPSPAWN: com.lyldeer.motrix with pid 52855 exit with code:0
+```
+
+- 全量 hilog 里搜 `jscrash|cppcrash|appfreeze|Fault thread|Stacktrace|SIGSEGV|SIGABRT|SIGSYS|SIGILL|SIGBUS`
+  → **零命中**（只有别的应用 com.huawei.hmos.browser 的 SIGSYS 噪音）；
+- `PROCESS_KILL` 事件的 `msg` 是 `Kill Reason:app exit`（自己退的），不是 `APP_CRASH`；
+- 22:56:08.894 有 `PREPARE_APP_TERMINATE` 被拒 ⇒ **曾发起过一次退出流程**；
+- 退出后 22:56:11 立刻起来了新进程 55683（boot-stage ready 1398ms），
+  22:56:25 又一次 onCreate —— 所以观感是"闪退又自己回来"，实际是"退出了 + 用户/系统又拉起"。
+
+### 但有一条真实异常：退出链路把**整个应用**带走了
+
+22:56:08.898 → 08.947 的因果链（hilog 原文）：
+
+1. 托盘右键菜单弹出/关闭期间，AMS 记录了 `PREPARE_APP_TERMINATE` 权限被拒；
+2. `sceneboard/WMSLife: Request scene container session destruction, name: BackGroundAbility/com.lyldeer.motrix/entry/0(persistentId:675)`；
+3. `52855 ... MOTRIX-BGABILITY: background ability onDestroy`；
+4. `AppMS: PROCESS_KILL pid=52855 ... Kill Reason:app exit`；
+5. `appspawn: com.lyldeer.motrix with pid 52855 exit with code:0`。
+
+**这是单进程模型**（`killId=4`，只杀了 52855 一个进程）：`module.json5` 没有给任何 Ability/Extension 声明
+独立的 `process`，所以主窗口、`BackGroundAbility`（托盘挂靠）、`TrayStatusBarAbility`（托盘面板）
+**都在同一个进程里**。后台 Ability 一被销毁，整个进程连同端侧 Node 一起没了。
+
+### 顺带纠正一处此前的说法
+
+`entry/src/main/ets/entryability/EntryAbility.ets` 的注释里写过"注册了 windowStageClose 后
+`onPrepareToTerminate` 不再被调用"，本轮日志显示**它确实被调用了**
+（22:56:08.894 的 `PREPARE_APP_TERMINATE` 检查就是它），只是被 AMS 拒了。
+
+### 本轮做的事：把崩溃取证补进日志脚本（r70）
+
+这次能下"不是崩溃"的结论，全靠自己在 hilog 里翻；脚本本身**没有任何崩溃采集**。已补：
+
+- 采集 `/data/log/faultlog/{faultlogger,temp}` 下**名字含本包名**的条目
+  （JSCrash / CppCrash / AppFreeze 的真堆栈在那边，hilog 里没有）；
+- 新增 `crash-trace.txt`：① appspawn 退出记录（**exit code 是关键**）② PROCESS_KILL/PROCESS_CRASH
+  ③ 崩溃关键字 ④ PREPARE_APP_TERMINATE 检查；
+- 仍然只采本应用，避免把整机其他应用的崩溃拉回来；
+- 门禁扩到 33 项（新增 3 项：faultlog 采集 / 只取本包 / crash-trace 生成），并做了 mock 回归：
+  造了 JSCrash 文件 + exit code 0 的 hilog，验证能正确导出、且**没有**误采别的应用。
+
+### 待维护者确认（决定要不要修）
+
+1. **退出的触发点**：是不是在托盘右键菜单（系统自带"退出"）点的？
+2. 崩溃的场景：是在做**哪个操作**时"闪退"的？（托盘面板？打开文件位置？切换主题？）
+
+若确实是从托盘右键"退出"触发的正常退出，那属于预期行为（只是观感像闪退）；
+若不是用户主动退出，那"后台 Ability 被销毁 → 整进程被杀"就是真 bug，
+需要把 `BackGroundAbility`/`TrayStatusBarAbility` 拆到独立进程（`"process"` 字段）。
