@@ -146,7 +146,24 @@ ok(
     && /hilog-app\.txt：颜色模式/.test(s)
 )
 
-/* ⑦ 采集完整性与易用性 ---------------------------------------------------- */
+/* ⑦ 崩溃取证（r70 新增）-------------------------------------------------- */
+ok(
+  '采集设备侧 faultlog（JSCrash/CppCrash/AppFreeze）',
+  /FAULT_DIRS=/.test(s) && /data\/log\/faultlog/.test(s),
+  'hilog 不保留崩溃堆栈；真正的死因在 /data/log/faultlog 下'
+)
+ok(
+  'faultlog 只取本应用条目（名字含 bundleName）',
+  /\*com\.lyldeer\.motrix\*/.test(s),
+  '否则会把别的应用的崩溃日志一股脑拉回来'
+)
+ok(
+  '生成 crash-trace.txt（退出码/kill/crash 关键字汇总）',
+  /crash-trace\.txt/.test(s) && /exit with code/.test(s) && /PROCESS_KILL/.test(s),
+  '判"闪退 vs 正常退出"先看它：exit code 0 = 正常退出'
+)
+
+/* ⑧ 采集完整性与易用性 ---------------------------------------------------- */
 ok(
   '提供 --start/--stop 流式模式（hilog 环形缓冲≈10 秒）',
   /--start\)/.test(s) && /--stop\)/.test(s) && /hilog-live\.txt/.test(s)

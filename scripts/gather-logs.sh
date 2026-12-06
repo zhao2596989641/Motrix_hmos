@@ -361,6 +361,61 @@ pull_tail "$FILES/node-output.log" "node-output.log" "$HOST_TAIL" || true
 pull_tail "$FILES/arkts-diag.log" "arkts-diag.log" "$DIAG_TAIL" || true
 pull_tail "$FILES/ability-diag.log" "ability-diag.log" "$DIAG_TAIL" || true
 
+# ── 崩溃/冻屏取证（faultlog）────────────────────────────────────────────────
+# 【为什么必须有】hilog 只是实时流水，进程被 kill 或信号打死时**通常不留痕**；
+# 真正的死因在 `/data/log/faultlog/` 下（JSCrash / CppCrash / AppFreeze），
+# 由 faultloggerd 落盘。r70 之前本脚本完全没采这块 —— 2026-12-06 那次"闪退"
+# 导出里就找不到任何崩溃证据，只能靠 hilog 侧推（结论是"正常退出 exit 0"）。
+# 路径按 OHOS 顺序尝试；设备侧可能需要 shell 权限，失败只记 _hdc-errors.txt。
+say "崩溃/冻屏取证（faultlog）"
+FAULT_DIRS="/data/log/faultlog/faultlogger /data/log/faultlog/temp /data/log/faultlog"
+FAULT_FOUND=0
+for d in $FAULT_DIRS; do
+  NAMES=$("$HDC" shell "ls -1t $d 2>/dev/null | head -40" 2>/dev/null | tr -d '\r' || true)
+  [ -n "$NAMES" ] || continue
+  # 只取与本应用相关的（名字里带 bundleName）以及最近的 AppFreeze/JSCrash/CppCrash
+  for n in $NAMES; do
+    case "$n" in
+      *com.lyldeer.motrix*) ;;
+      *) continue ;;
+    esac
+    pull "$d/$n" "faultlog_$(echo "$d" | tr '/' '_')_$n" || true
+    FAULT_FOUND=$((FAULT_FOUND + 1))
+  done
+done
+if [ "$FAULT_FOUND" = 0 ]; then
+  echo "   [info] 设备侧没有本应用的 faultlog（要么没崩过，要么 shell 读不到 /data/log）"
+  echo "          —— 这两者含义完全不同：读不到时请人工确认 faultlog 目录权限"
+fi
+
+# ── 崩溃/冻屏线索汇总（hilog 侧）─────────────────────────────────────────────
+# 把"进程异常结束"的痕迹抽成一份小文件，避免在 1MB+ 的 hilog 里翻。
+CRASH_TRACE="$OUT/crash-trace.txt"
+if [ -s "$OUT/hilog-full.txt" ]; then
+  {
+    echo "### 采集时间：$(date '+%Y-%m-%d %H:%M:%S %z')"
+    echo
+    echo "## 1) 进程退出 / 被杀（exit code 是判据：0=正常退出，非 0=异常）"
+    grep -iE 'appspawn.*(com\.lyldeer\.motrix|motrix).*(exit with code|signal)' "$OUT/hilog-full.txt" 2>/dev/null | tail -20 \
+      || echo "（没找到 appspawn 退出记录）"
+    echo
+    echo "## 2) PROCESS_KILL / PROCESS_CRASH / 崩溃相关 hisysevent"
+    grep -iE 'PROCESS_KILL|PROCESS_CRASH|APP_CRASH|APP_FREEZE|JSCRASH|CPPCRASH|AppRecovery' "$OUT/hilog-full.txt" 2>/dev/null \
+      | grep -iE 'motrix' | tail -20 || echo "（没有本应用的 kill/crash 事件）"
+    echo
+    echo "## 3) 崩溃/冻屏关键字"
+    grep -inE 'jscrash|cppcrash|appfreeze|faultlog|Fault thread|Reason:Signal|Reason:Error|Stacktrace|SIGSEGV|SIGABRT|SIGSYS|SIGILL|SIGBUS|wait timeout|THREAD_BLOCK' "$OUT/hilog-full.txt" 2>/dev/null \
+      | grep -iE 'motrix|lyldeer' | tail -30 || echo "（没有崩溃/冻屏关键字）"
+    echo
+    echo "## 4) 预退出检查（PREPARE_APP_TERMINATE 被拒 ⇒ 曾发起过一次退出流程）"
+    grep -iE 'PREPARE_APP_TERMINATE|CheckPrepareTerminateTokens' "$OUT/hilog-full.txt" 2>/dev/null | tail -10 \
+      || echo "（无）"
+  } >> "$CRASH_TRACE" 2>&1
+  if [ -s "$CRASH_TRACE" ]; then
+    echo "   [ok] crash-trace.txt（$(wc -l <"$CRASH_TRACE") 行；判闪退还是正常退出先看它）"
+  fi
+fi
+
 # ── 托盘 / 通知 / 深链队列 ──────────────────────────────────────────────────
 say "托盘与通知状态"
 for pair in \
