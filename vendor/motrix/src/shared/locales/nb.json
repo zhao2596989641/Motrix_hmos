@@ -3001,7 +3001,8 @@
         "pathTooLong": "Forkort lagringsmappens sti eller filnavnet, og prøv igjen",
         "timeout": "Kontroller tilkoblingens hastighet og stabilitet, og prøv igjen",
         "tooManyRedirects": "Kildelenken kan være ødelagt; prøv en annen lenke",
-        "unauthorized": "Kontroller påloggingsopplysningene eller tilgangsrettighetene, og prøv igjen"
+        "unauthorized": "Kontroller påloggingsopplysningene eller tilgangsrettighetene, og prøv igjen",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "Kunne ikke hente torrentmetadata",
@@ -3017,7 +3018,8 @@
         "timeout": "Tidsavbrudd for nedlastingen",
         "tooManyRedirects": "For mange omdirigeringer",
         "unauthorized": "Autorisasjon kreves",
-        "unknown": "Nedlastingen mislyktes"
+        "unknown": "Nedlastingen mislyktes",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

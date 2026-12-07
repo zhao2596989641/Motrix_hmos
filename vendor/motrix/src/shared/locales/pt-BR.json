@@ -1249,7 +1249,8 @@
         "serverError": "O servidor retornou um erro",
         "btMetadataFailed": "Não foi possível obter os metadados do torrent",
         "btTrackerError": "Falha na conexão com o rastreador",
-        "generic": "Falha no download"
+        "generic": "Falha no download",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Libere espaço em disco ou altere a pasta de destino e tente novamente",
@@ -1260,7 +1261,8 @@
         "pathTooLong": "Encurte o caminho da pasta de destino ou o nome do arquivo e tente novamente",
         "checksumMismatch": "O arquivo baixado pode estar corrompido; baixe-o novamente para verificar",
         "tooManyRedirects": "O link de origem pode estar inválido; tente outro link",
-        "btMetadataFailed": "Verifique o link magnet ou adicione mais rastreadores e tente novamente"
+        "btMetadataFailed": "Verifique o link magnet ou adicione mais rastreadores e tente novamente",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

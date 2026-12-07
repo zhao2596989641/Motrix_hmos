@@ -1221,7 +1221,8 @@
         "serverError": "Server mengembalikan kesalahan",
         "btMetadataFailed": "Metadata torrent tidak dapat diambil",
         "btTrackerError": "Koneksi ke pelacak gagal",
-        "generic": "Unduhan gagal"
+        "generic": "Unduhan gagal",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Kosongkan ruang disk atau ubah folder penyimpanan, lalu coba lagi",
@@ -1232,7 +1233,8 @@
         "pathTooLong": "Perpendek jalur folder penyimpanan atau nama berkas, lalu coba lagi",
         "checksumMismatch": "Berkas unduhan mungkin rusak; unduh ulang untuk memverifikasinya",
         "tooManyRedirects": "Tautan sumber mungkin rusak; coba tautan lain",
-        "btMetadataFailed": "Periksa tautan magnet atau tambahkan pelacak, lalu coba lagi"
+        "btMetadataFailed": "Periksa tautan magnet atau tambahkan pelacak, lalu coba lagi",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

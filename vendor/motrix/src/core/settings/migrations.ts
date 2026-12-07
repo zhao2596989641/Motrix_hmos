@@ -6,7 +6,7 @@ import {
 } from '@shared/schemas/tracker-settings'
 import type { TrackerSource } from '@shared/types/tracker'
 
-export const CURRENT_SETTINGS_VERSION = 13
+export const CURRENT_SETTINGS_VERSION = 14
 
 interface Migration {
   version: number
@@ -324,6 +324,33 @@ function migrateV12ToV13(
   }
 }
 
+/**
+ * HarmonyOS port (upstream #2558): move the old BT/DHT default ports off 6881.
+ *
+ * A persisted 6881 may be either the former default or a deliberate choice —
+ * the file cannot tell them apart. Replace it once, the way upstream does, and
+ * accept that a user who explicitly wanted 6881 can set it again afterwards
+ * (this migration never runs twice because `migrate()` short-circuits when the
+ * stored version already equals CURRENT_SETTINGS_VERSION).
+ */
+function migrateV13ToV14(
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  const engine = (data.engine ?? {}) as Record<string, unknown>
+  if (engine.listenPort !== 6881 && engine.dhtListenPort !== 6881) {
+    return { ...data, version: 14 }
+  }
+  return {
+    ...data,
+    version: 14,
+    engine: {
+      ...engine,
+      ...(engine.listenPort === 6881 ? { listenPort: 21301 } : {}),
+      ...(engine.dhtListenPort === 6881 ? { dhtListenPort: 26701 } : {}),
+    },
+  }
+}
+
 const migrations: Migration[] = [
   { version: 1, migrate: migrateV0ToV1 },
   { version: 2, migrate: migrateV1ToV2 },
@@ -338,6 +365,7 @@ const migrations: Migration[] = [
   { version: 11, migrate: migrateV10ToV11 },
   { version: 12, migrate: migrateV11ToV12 },
   { version: 13, migrate: migrateV12ToV13 },
+  { version: 14, migrate: migrateV13ToV14 },
 ]
 
 export function migrate(

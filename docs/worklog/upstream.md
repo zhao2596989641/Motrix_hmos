@@ -243,3 +243,43 @@ GIT=/storage/Users/currentUser/.harmonybrew/bin/git
 ### 下一步
 
 交给 bug 对话核验 → 核验结果出来后双方对齐批次 → 再动手。
+
+---
+
+## 2026-12-07 · r72：上游同步首批落地（B1c 引擎 + B2a 端口）
+
+**背景**：bug 对话核验通过（`VERIFY-UPSTREAM-v2.5.2.md`），我逐条复核后发现 7 条修正
+**全部成立**，尤其：
+- E1：gzip 改动漏了 2 个测试文件（我核对了 `aria2-config-builder.test.ts:1051` 和 `aria2-adapter.test.ts:394`，确实都写死 `true`）；
+- E6：`aria2-process-manager.ts` 的冲突面**比我说的大**——我们的补丁从第 26 行就开始了，不是 290 行；
+- E2：minimatch 只走 `@fastify/static → glob@14` 一条链，且我们是 `wildcard: false`，
+  `glob()` 在 `@fastify/static/index.js` 里只被 `else` 分支调用（我看了源码 `index.js:146` 的
+  `if (opts.wildcard === undefined || opts.wildcard === true)`），暴露面确实为 0。
+
+**本轮做了两件低风险的事**（都不碰冲突文件）：
+
+### B1c：引擎 `motrix.25` → `.27`
+
+- 下载官方 `linux-arm64` 资产，archive sha256 `b4899809…` 与 binary sha256 `9e287936…`
+  双双与上游 `engine.lock.json` 对得上；
+- 静态 ELF、无 `DT_NEEDED`，走既有 hap-bin 通道；
+- `vendor/motrix/scripts/engine.lock.json` 同步换成上游 v2.5.2 那份。
+
+**踩到的坑（记下来）**：签名会把二进制从 10,966,792 变成 10,978,944（+12,152 B），
+**正好等于旧 .25 的尺寸** ⇒ 用 `ls -la` 会误判成"没换成功"。
+正确判据是搜版本字符串（`grep -a` 在含 NUL 的二进制上不可靠，要用 node 读 buffer）。
+
+### B2a（端口部分）：BT/DHT 端口 6881 → 21301 / 26701
+
+5 处改动 + 26 语言文案，并加了**幂等性测试**（bug 对话 E3 建议）。
+
+**独立复核了 bug 对话的端口探针结论**：我用 `dev-local-repro.sh`（项目自带 libnode）
+重跑了 bind 测试，21301 / 26701 在 `0.0.0.0` 与 `::` 都 OK，与其结论一致。
+
+**验证**：i18n 26 locales / 2841 keys、boundaries 全 PASS、迁移 51 tests（含新增 5 条）、
+engine-settings 22、translate 70、descriptor 7 全绿；产物核验包内含新端口与新错误码。
+
+### 下一步
+
+按风险从高到低：**B1b（磁力无子目录，动 `server/index.ts`）** 是下一个，
+这是全批次里最危险的一个，需要逐 hunk 合并。

@@ -152,6 +152,15 @@ export function classifyTerminalError(
   if (errorCode === null) return { errorCode, ...none }
 
   const numeric = Number.parseInt(String(rawErrorCode).trim(), 10)
+  // HarmonyOS port (upstream #2558): BtSetup aborts before connecting to peers
+  // when no TCP listener can bind. Exit code 1 alone is generic, so require the
+  // specific terminal message before relabelling it.
+  if (
+    rawErrorCode?.trim() === '1' &&
+    rawErrorMessage?.trim() === 'Errors occurred while binding port.'
+  ) {
+    return { errorCode: DownloadErrorCode.BtPortBindFailed, ...none }
+  }
   if (!FILE_ACCESS_ERROR_CODES.has(numeric)) return { errorCode, ...none }
 
   const filePath = extractAria2FilePath(rawErrorMessage)

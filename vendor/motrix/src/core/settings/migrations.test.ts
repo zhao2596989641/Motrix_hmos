@@ -94,7 +94,7 @@ describe('migrate', () => {
 
 describe('migration v3 → v4', () => {
   it('targets version 12', () => {
-    expect(CURRENT_SETTINGS_VERSION).toBe(13)
+    expect(CURRENT_SETTINGS_VERSION).toBe(14)
   })
 
   it('adds dhtListenPort defaulting to listenPort value', () => {
@@ -205,7 +205,7 @@ describe('migration v5 → v6 (media namespace)', () => {
 
 describe('migration v6 → v7 (speedLimit namespace)', () => {
   it('targets version 12', () => {
-    expect(CURRENT_SETTINGS_VERSION).toBe(13)
+    expect(CURRENT_SETTINGS_VERSION).toBe(14)
   })
 
   it('v6→v7: maps a configured limit to base, turtle off', () => {
@@ -480,7 +480,7 @@ describe('migration v12 → v13 (anime direct source and blacklist)', () => {
     const input = { version: 12, tracker }
     const result = migrate(input)
     expect(result).toEqual({
-      version: 13,
+      version: 14,
       tracker: {
         ...tracker,
         sources: [...tracker.sources, ANIME_TRACKER_DIRECT_SOURCE],
@@ -540,5 +540,60 @@ describe('migration v12 → v13 (anime direct source and blacklist)', () => {
     expect(tracker.blacklistSources).toContainEqual(
       ANIME_TRACKER_BLACKLIST_SOURCE
     )
+  })
+
+  // HarmonyOS port (upstream #2558): the BT/DHT defaults moved off 6881.
+  describe('v13 -> v14 BT listen port migration', () => {
+    it('moves the former 6881 defaults to the new ports', () => {
+      const result = migrate({
+        version: 13,
+        engine: { listenPort: 6881, dhtListenPort: 6881 },
+      })
+      expect(result.version).toBe(14)
+      expect(result.engine).toEqual({ listenPort: 21301, dhtListenPort: 26701 })
+    })
+
+    it('preserves ports the user chose explicitly', () => {
+      const result = migrate({
+        version: 13,
+        engine: { listenPort: 51413, dhtListenPort: 6881 },
+      })
+      expect(result.engine).toEqual({ listenPort: 51413, dhtListenPort: 26701 })
+    })
+
+    it('does not touch unrelated engine settings', () => {
+      const result = migrate({
+        version: 13,
+        engine: { rpcPort: 16800, listenPort: 6881, dhtEnabled: false },
+      })
+      expect(result.engine).toEqual({
+        rpcPort: 16800,
+        listenPort: 21301,
+        dhtEnabled: false,
+      })
+    })
+
+    it('leaves settings already on new defaults alone', () => {
+      const result = migrate({
+        version: 13,
+        engine: { listenPort: 21301, dhtListenPort: 26701 },
+      })
+      expect(result).toEqual({
+        version: 14,
+        engine: { listenPort: 21301, dhtListenPort: 26701 },
+      })
+    })
+
+    // The bug-fix conversation asked for this explicitly: running the migration
+    // twice must be a no-op, otherwise a settings reload would keep rewriting
+    // the stored file.
+    it('is idempotent across repeated runs', () => {
+      const first = migrate({
+        version: 13,
+        engine: { listenPort: 6881, dhtListenPort: 6881 },
+      })
+      const second = migrate(first)
+      expect(second).toEqual(first)
+    })
   })
 })

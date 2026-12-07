@@ -3022,7 +3022,8 @@
         "pathTooLong": "Escurceu el camí de la carpeta de destinació o el nom del fitxer i torneu-ho a provar",
         "timeout": "Comproveu la velocitat i l'estabilitat de la connexió i torneu-ho a provar",
         "tooManyRedirects": "L'enllaç d'origen podria estar trencat; proveu-ne un altre",
-        "unauthorized": "Comproveu les credencials o els permisos d'accés i torneu-ho a provar"
+        "unauthorized": "Comproveu les credencials o els permisos d'accés i torneu-ho a provar",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "No s'han pogut obtenir les metadades del torrent",
@@ -3038,7 +3039,8 @@
         "timeout": "S'ha esgotat el temps d'espera de la baixada",
         "tooManyRedirects": "Hi ha massa redireccions",
         "unauthorized": "Cal autorització",
-        "unknown": "La baixada ha fallat"
+        "unknown": "La baixada ha fallat",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

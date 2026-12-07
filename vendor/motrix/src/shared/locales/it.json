@@ -1249,7 +1249,8 @@
         "serverError": "Il server ha restituito un errore",
         "btMetadataFailed": "Impossibile recuperare i metadati del torrent",
         "btTrackerError": "Connessione al tracker non riuscita",
-        "generic": "Download non riuscito"
+        "generic": "Download non riuscito",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Libera spazio sul disco o cambia la cartella di salvataggio, quindi riprova",
@@ -1260,7 +1261,8 @@
         "pathTooLong": "Accorcia il percorso della cartella di salvataggio o il nome del file, quindi riprova",
         "checksumMismatch": "Il file scaricato potrebbe essere danneggiato; scaricalo di nuovo per verificarlo",
         "tooManyRedirects": "Il link di origine potrebbe non funzionare; prova un altro link",
-        "btMetadataFailed": "Controlla il link magnet o aggiungi altri tracker, quindi riprova"
+        "btMetadataFailed": "Controlla il link magnet o aggiungi altri tracker, quindi riprova",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

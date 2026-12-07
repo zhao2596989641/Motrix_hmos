@@ -3001,7 +3001,8 @@
         "pathTooLong": "Съкратете пътя до папката или името на файла и опитайте отново",
         "timeout": "Проверете скоростта и стабилността на връзката и опитайте отново",
         "tooManyRedirects": "Връзката към източника може да е невалидна; опитайте друга връзка",
-        "unauthorized": "Проверете данните си за достъп или правата за достъп и опитайте отново"
+        "unauthorized": "Проверете данните си за достъп или правата за достъп и опитайте отново",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "Метаданните на торента не можаха да бъдат получени",
@@ -3017,7 +3018,8 @@
         "timeout": "Времето за изтегляне изтече",
         "tooManyRedirects": "Твърде много пренасочвания",
         "unauthorized": "Необходимо е разрешение за достъп",
-        "unknown": "Изтеглянето е неуспешно"
+        "unknown": "Изтеглянето е неуспешно",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

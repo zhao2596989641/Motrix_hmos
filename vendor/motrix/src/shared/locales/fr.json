@@ -3022,7 +3022,8 @@
         "pathTooLong": "Raccourcissez le chemin du dossier de destination ou le nom du fichier, puis réessayez",
         "timeout": "Vérifiez le débit et la stabilité de votre connexion, puis réessayez",
         "tooManyRedirects": "Le lien source est peut-être défectueux ; essayez un autre lien",
-        "unauthorized": "Vérifiez vos identifiants ou vos droits d’accès, puis réessayez"
+        "unauthorized": "Vérifiez vos identifiants ou vos droits d’accès, puis réessayez",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "Impossible de récupérer les métadonnées du torrent",
@@ -3038,7 +3039,8 @@
         "timeout": "Délai de téléchargement dépassé",
         "tooManyRedirects": "Trop de redirections",
         "unauthorized": "Autorisation requise",
-        "unknown": "Échec du téléchargement"
+        "unknown": "Échec du téléchargement",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

@@ -1221,7 +1221,8 @@
         "serverError": "伺服器傳回錯誤",
         "btMetadataFailed": "無法取得 Torrent 中繼資料",
         "btTrackerError": "Tracker 連線失敗",
-        "generic": "下載失敗"
+        "generic": "下載失敗",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "請釋放磁碟空間或變更儲存資料夾，然後重試",
@@ -1232,7 +1233,8 @@
         "pathTooLong": "縮短儲存目錄或檔名後重試",
         "checksumMismatch": "下載的檔案可能損毀，請重新下載以驗證",
         "tooManyRedirects": "來源連結可能失效，請嘗試其他連結",
-        "btMetadataFailed": "請檢查 Magnet 連結或新增更多 Tracker，然後重試"
+        "btMetadataFailed": "請檢查 Magnet 連結或新增更多 Tracker，然後重試",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

@@ -3043,7 +3043,8 @@
         "pathTooLong": "Скоротіть шлях до теки збереження або назву файлу та спробуйте ще раз",
         "timeout": "Перевірте швидкість і стабільність з’єднання та спробуйте ще раз",
         "tooManyRedirects": "Початкове посилання може бути недійсним; спробуйте інше",
-        "unauthorized": "Перевірте облікові дані або права доступу та спробуйте ще раз"
+        "unauthorized": "Перевірте облікові дані або права доступу та спробуйте ще раз",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "Не вдалося отримати метадані торрента",
@@ -3059,7 +3060,8 @@
         "timeout": "Час очікування завантаження минув",
         "tooManyRedirects": "Забагато перенаправлень",
         "unauthorized": "Потрібна авторизація",
-        "unknown": "Помилка завантаження"
+        "unknown": "Помилка завантаження",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

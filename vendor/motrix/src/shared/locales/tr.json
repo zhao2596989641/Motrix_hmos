@@ -1235,7 +1235,8 @@
         "serverError": "Sunucu hata döndürdü",
         "btMetadataFailed": "Torrent meta verileri alınamadı",
         "btTrackerError": "İzleyici bağlantısı kurulamadı",
-        "generic": "İndirme başarısız oldu"
+        "generic": "İndirme başarısız oldu",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Diskte yer açın veya kayıt klasörünü değiştirin, ardından tekrar deneyin",
@@ -1246,7 +1247,8 @@
         "pathTooLong": "Kayıt klasörünün yolunu veya dosya adını kısaltıp tekrar deneyin",
         "checksumMismatch": "İndirilen dosya bozulmuş olabilir; doğrulamak için yeniden indirin",
         "tooManyRedirects": "Kaynak bağlantı bozuk olabilir; başka bir bağlantı deneyin",
-        "btMetadataFailed": "Magnet bağlantısını kontrol edin veya daha fazla izleyici ekleyip tekrar deneyin"
+        "btMetadataFailed": "Magnet bağlantısını kontrol edin veya daha fazla izleyici ekleyip tekrar deneyin",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

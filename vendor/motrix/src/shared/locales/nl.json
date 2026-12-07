@@ -3001,7 +3001,8 @@
         "pathTooLong": "Verkort het pad naar de opslagmap of de bestandsnaam en probeer het opnieuw",
         "timeout": "Controleer de snelheid en stabiliteit van je verbinding en probeer het opnieuw",
         "tooManyRedirects": "De bronlink werkt mogelijk niet meer; probeer een andere link",
-        "unauthorized": "Controleer je inloggegevens of toegangsrechten en probeer het opnieuw"
+        "unauthorized": "Controleer je inloggegevens of toegangsrechten en probeer het opnieuw",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "De torrentmetadata konden niet worden opgehaald",
@@ -3017,7 +3018,8 @@
         "timeout": "Time-out bij downloaden",
         "tooManyRedirects": "Te veel omleidingen",
         "unauthorized": "Autorisatie vereist",
-        "unknown": "Download mislukt"
+        "unknown": "Download mislukt",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

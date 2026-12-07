@@ -3022,7 +3022,8 @@
         "pathTooLong": "Scurtează calea dosarului de salvare sau numele fișierului, apoi încearcă din nou",
         "timeout": "Verifică viteza și stabilitatea conexiunii, apoi încearcă din nou",
         "tooManyRedirects": "Linkul sursă poate fi defect; încearcă alt link",
-        "unauthorized": "Verifică datele de autentificare sau drepturile de acces, apoi încearcă din nou"
+        "unauthorized": "Verifică datele de autentificare sau drepturile de acces, apoi încearcă din nou",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "Metadatele torrentului nu au putut fi preluate",
@@ -3038,7 +3039,8 @@
         "timeout": "Timpul de așteptare pentru descărcare a expirat",
         "tooManyRedirects": "Prea multe redirecționări",
         "unauthorized": "Este necesară autorizarea",
-        "unknown": "Descărcarea a eșuat"
+        "unknown": "Descărcarea a eșuat",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

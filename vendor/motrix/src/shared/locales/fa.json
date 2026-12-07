@@ -3001,7 +3001,8 @@
         "pathTooLong": "مسیر پوشهٔ ذخیره یا نام فایل را کوتاه‌تر کنید، سپس دوباره تلاش کنید",
         "timeout": "سرعت و پایداری اتصال را بررسی کنید، سپس دوباره تلاش کنید",
         "tooManyRedirects": "ممکن است پیوند منبع خراب باشد؛ پیوند دیگری را امتحان کنید",
-        "unauthorized": "اطلاعات ورود یا مجوزهای دسترسی را بررسی کنید، سپس دوباره تلاش کنید"
+        "unauthorized": "اطلاعات ورود یا مجوزهای دسترسی را بررسی کنید، سپس دوباره تلاش کنید",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "دریافت فرادادهٔ تورنت ممکن نشد",
@@ -3017,7 +3018,8 @@
         "timeout": "مهلت دانلود تمام شد",
         "tooManyRedirects": "تعداد تغییرمسیرها بیش از حد است",
         "unauthorized": "احراز هویت لازم است",
-        "unknown": "دانلود ناموفق بود"
+        "unknown": "دانلود ناموفق بود",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

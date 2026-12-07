@@ -3085,7 +3085,8 @@
         "pathTooLong": "استخدم مسار مجلد حفظ أو اسم ملف أقصر، ثم حاول مجددًا",
         "timeout": "تحقق من سرعة الاتصال واستقراره، ثم حاول مجددًا",
         "tooManyRedirects": "قد يكون رابط المصدر معطّلًا؛ جرّب رابطًا آخر",
-        "unauthorized": "تحقق من بيانات الاعتماد أو أذونات الوصول، ثم حاول مجددًا"
+        "unauthorized": "تحقق من بيانات الاعتماد أو أذونات الوصول، ثم حاول مجددًا",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "تعذّر جلب بيانات التورنت الوصفية",
@@ -3101,7 +3102,8 @@
         "timeout": "انتهت مهلة التنزيل",
         "tooManyRedirects": "عمليات إعادة توجيه كثيرة جدًا",
         "unauthorized": "يلزم تفويض",
-        "unknown": "فشل التنزيل"
+        "unknown": "فشل التنزيل",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

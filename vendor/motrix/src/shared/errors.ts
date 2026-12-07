@@ -100,6 +100,10 @@ export enum DownloadErrorCode {
   TooManyRedirects = 'DL_TOO_MANY_REDIRECTS',
   ServerError = 'DL_SERVER_ERROR',
   BtMetadataFailed = 'DL_BT_METADATA_FAILED',
+  // HarmonyOS port (upstream #2558): BtSetup aborts before connecting to peers
+  // when no TCP listener can bind. Separate from BtMetadataFailed so the UI can
+  // tell the user to free the port instead of blaming the torrent itself.
+  BtPortBindFailed = 'DL_BT_PORT_BIND_FAILED',
   BtTrackerError = 'DL_BT_TRACKER_ERROR',
 }
 

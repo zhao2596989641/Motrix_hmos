@@ -1235,7 +1235,8 @@
         "serverError": "A szerver hibát jelzett",
         "btMetadataFailed": "A torrent metaadatait nem sikerült lekérni",
         "btTrackerError": "Nem sikerült kapcsolódni a trackerhez",
-        "generic": "A letöltés sikertelen"
+        "generic": "A letöltés sikertelen",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Szabadíts fel lemezterületet, vagy válassz másik mentési mappát, majd próbáld újra",
@@ -1246,7 +1247,8 @@
         "pathTooLong": "Rövidítsd le a mentési mappa elérési útját vagy a fájlnevet, majd próbáld újra",
         "checksumMismatch": "A letöltött fájl sérült lehet; töltsd le újra az ellenőrzéshez",
         "tooManyRedirects": "A forráshivatkozás hibás lehet; próbálj másik hivatkozást",
-        "btMetadataFailed": "Ellenőrizd a magnet hivatkozást, vagy adj hozzá további trackereket, majd próbáld újra"
+        "btMetadataFailed": "Ellenőrizd a magnet hivatkozást, vagy adj hozzá további trackereket, majd próbáld újra",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

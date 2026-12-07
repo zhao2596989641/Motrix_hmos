@@ -2980,7 +2980,8 @@
         "pathTooLong": "ใช้เส้นทางโฟลเดอร์บันทึกหรือชื่อไฟล์ที่สั้นลง แล้วลองอีกครั้ง",
         "timeout": "ตรวจสอบความเร็วและความเสถียรของการเชื่อมต่อ แล้วลองอีกครั้ง",
         "tooManyRedirects": "ลิงก์ต้นทางอาจใช้ไม่ได้ ลองใช้ลิงก์อื่น",
-        "unauthorized": "ตรวจสอบข้อมูลรับรองหรือสิทธิ์เข้าถึง แล้วลองอีกครั้ง"
+        "unauthorized": "ตรวจสอบข้อมูลรับรองหรือสิทธิ์เข้าถึง แล้วลองอีกครั้ง",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       },
       "reason": {
         "btMetadataFailed": "ดึงข้อมูลเมตาของทอร์เรนต์ไม่ได้",
@@ -2996,7 +2997,8 @@
         "timeout": "หมดเวลาดาวน์โหลด",
         "tooManyRedirects": "เปลี่ยนเส้นทางมากเกินไป",
         "unauthorized": "ต้องได้รับสิทธิ์เข้าถึง",
-        "unknown": "ดาวน์โหลดล้มเหลว"
+        "unknown": "ดาวน์โหลดล้มเหลว",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       }
     },
     "recovery": {

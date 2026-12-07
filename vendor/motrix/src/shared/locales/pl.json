@@ -1263,7 +1263,8 @@
         "serverError": "Serwer zwrócił błąd",
         "btMetadataFailed": "Nie udało się pobrać metadanych torrenta",
         "btTrackerError": "Błąd połączenia z trackerem",
-        "generic": "Pobieranie nie powiodło się"
+        "generic": "Pobieranie nie powiodło się",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Zwolnij miejsce na dysku lub zmień folder zapisu, a następnie spróbuj ponownie",
@@ -1274,7 +1275,8 @@
         "pathTooLong": "Skróć ścieżkę folderu zapisu lub nazwę pliku i spróbuj ponownie",
         "checksumMismatch": "Pobrany plik może być uszkodzony; pobierz go ponownie, aby to zweryfikować",
         "tooManyRedirects": "Link źródłowy może być nieprawidłowy; spróbuj użyć innego",
-        "btMetadataFailed": "Sprawdź link magnet lub dodaj więcej trackerów, a następnie spróbuj ponownie"
+        "btMetadataFailed": "Sprawdź link magnet lub dodaj więcej trackerów, a następnie spróbuj ponownie",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

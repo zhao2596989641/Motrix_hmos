@@ -1221,7 +1221,8 @@
         "serverError": "サーバーがエラーを返しました",
         "btMetadataFailed": "トレントのメタデータを取得できませんでした",
         "btTrackerError": "トラッカーに接続できませんでした",
-        "generic": "ダウンロードに失敗しました"
+        "generic": "ダウンロードに失敗しました",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "ディスクの空き容量を増やすか、保存先フォルダーを変更してから再試行してください",
@@ -1232,7 +1233,8 @@
         "pathTooLong": "保存先フォルダーのパスまたはファイル名を短くしてから再試行してください",
         "checksumMismatch": "ダウンロードしたファイルが破損している可能性があります。再度ダウンロードして確認してください",
         "tooManyRedirects": "リンク先に問題がある可能性があります。別のリンクをお試しください",
-        "btMetadataFailed": "マグネットリンクを確認するか、トラッカーを追加してから再試行してください"
+        "btMetadataFailed": "マグネットリンクを確認するか、トラッカーを追加してから再試行してください",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {

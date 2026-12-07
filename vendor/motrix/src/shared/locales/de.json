@@ -1235,7 +1235,8 @@
         "serverError": "Der Server hat einen Fehler zurückgegeben",
         "btMetadataFailed": "Die Torrent-Metadaten konnten nicht abgerufen werden",
         "btTrackerError": "Verbindung zum Tracker fehlgeschlagen",
-        "generic": "Download fehlgeschlagen"
+        "generic": "Download fehlgeschlagen",
+        "btPortBindFailed": "The BitTorrent listen port is in use"
       },
       "hint": {
         "diskFull": "Geben Sie Speicherplatz frei oder ändern Sie den Speicherordner und versuchen Sie es erneut",
@@ -1246,7 +1247,8 @@
         "pathTooLong": "Verkürzen Sie den Speicherpfad oder Dateinamen und versuchen Sie es erneut",
         "checksumMismatch": "Die heruntergeladene Datei ist möglicherweise beschädigt. Laden Sie sie zur Überprüfung erneut herunter",
         "tooManyRedirects": "Der Quelllink ist möglicherweise ungültig. Versuchen Sie einen anderen Link",
-        "btMetadataFailed": "Prüfen Sie den Magnet-Link oder fügen Sie weitere Tracker hinzu und versuchen Sie es erneut"
+        "btMetadataFailed": "Prüfen Sie den Magnet-Link oder fügen Sie weitere Tracker hinzu und versuchen Sie es erneut",
+        "btPortBindFailed": "Pick another listen port in Settings, or free the port and retry"
       }
     },
     "storage": {
