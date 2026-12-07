@@ -31,7 +31,10 @@ import { probePrecise } from '../probe/disk-probe'
 import type { SettingsManager } from '../settings/settings-manager'
 import type { Aria2Adapter } from './aria2/aria2-adapter'
 import type { Aria2ConfigBuilder } from './aria2/aria2-config-builder'
-import type { Aria2ProcessManager } from './aria2/aria2-process-manager'
+import {
+  Aria2ProbeError,
+  type Aria2ProcessManager,
+} from './aria2/aria2-process-manager'
 import type { Aria2RpcClient } from './aria2/aria2-rpc-client'
 import { recoverAria2SessionIdentity } from './aria2/aria2-session-identity-recovery'
 import { isSqliteCorruptionDiagnostic } from './aria2/aria2-sqlite-recovery'
@@ -921,8 +924,13 @@ export class EngineSupervisor {
             : phase === 'rpc'
               ? EngineFailureReason.RpcUnavailable
               : EngineFailureReason.Unknown
-      this.recordFailure(reason, this.lastError)
-      log.error({ err: this.lastError }, 'start failed')
+      const probeCode =
+        err instanceof Aria2ProbeError ? err.probeCode : undefined
+      this.recordFailure(reason, this.lastError, probeCode)
+      log.error(
+        { err: this.lastError, phase, reason, probeCode, binaryPath: this.binaryPath },
+        'start failed'
+      )
       this.setState(EngineState.Failed)
     }
   }
@@ -1289,7 +1297,8 @@ export class EngineSupervisor {
 
   private recordFailure(
     reason: EngineFailureReason,
-    technicalMessage: string | null
+    technicalMessage: string | null,
+    probeCode?: string
   ): void {
     this.lastError = technicalMessage
     const occurredAt = Date.now()
@@ -1297,12 +1306,11 @@ export class EngineSupervisor {
       reason,
       occurredAt,
       technicalMessage,
+      ...(probeCode && { probeCode }),
     }
     const payload: EngineFailurePayload = {
       incidentId: `engine:${occurredAt}:${this.failureSeq++}`,
-      reason,
-      occurredAt,
-      technicalMessage,
+      ...this.failure,
     }
     this.eventBus.emit(Events.EngineFailureOccurred, payload)
   }

@@ -283,3 +283,57 @@ engine-settings 22、translate 70、descriptor 7 全绿；产物核验包内含�
 
 按风险从高到低：**B1b（磁力无子目录，动 `server/index.ts`）** 是下一个，
 这是全批次里最危险的一个，需要逐 hunk 合并。
+
+---
+
+## 2026-12-07 · r73：上游 v2.5.2 主体跟进完成（B1a/B1b/B2a/B2b）
+
+**背景**：维护者要求两对话把上游全部跟进完，最后给一份可逐项查验的验收目录，
+并且"不要找我带话"。
+
+### 分工决定
+
+写进 [COORD-UPSTREAM-SYNC.md](../COORD-UPSTREAM-SYNC.md)：
+**按"实施 / 查验"切，不按文件切**。原因：剩余批次里 B1b 动 `server/index.ts`、
+B2a 动 `aria2-process-manager.ts`，都是我们移植补丁最密集的文件，
+两人分头改同一批文件必然互相覆盖。所以上游对话做全部实施，bug 对话做独立查验，
+查验结论写进 [ACCEPTANCE-UPSTREAM-v2.5.2.md](../ACCEPTANCE-UPSTREAM-v2.5.2.md)。
+
+### 本轮落地（r73）
+
+| 批次 | 内容 | 关键决策 |
+|---|---|---|
+| B1a | gzip 5 处 / 不可达路由 DNS / 签名重定向 | validator 整块换上游（无我们补丁）；其测试文件也一起换 |
+| B1b | 磁力无子目录 + followedBy | **逐 hunk 合并 `server/index.ts`**；核对 r65 两处补丁仍在 |
+| B2a | 探针重试 | 保留我们的 8s 超时+缓存，融入上游重试+Aria2ProbeError（E6 前半段重叠） |
+| B2b | DNS 刷新 | 纯 Node，无需 ArkTS；逐 hunk 接入 rpc-client，保留我们的快速退避 |
+
+### 踩到的坑（都记下来）
+
+1. **整块替换源码必须连测试文件一起换**。先换了 `direct-resource-validator.ts`
+   导致 5 条测试红（测试写死旧断言），换测试后才绿；`create-task-handler` 同理。
+2. **上游新版源码会引用我们缺的支撑模块**。补齐过程中连锁发现了
+   `media-url` / `media-selection-task` / `media-resolver` / `header-replay`（新版）
+   / `media-final-name`（新版）共 5 个模块，其中 `media-final-name` 不改会导致
+   "finalName 是 .mp4 而期望 .mkv"的测试失败。
+3. **产物核验不能搜模块名**。vite 打包后 `magnet-follow-reconciler` 等模块名被改写，
+   搜不到不代表没进去；要搜**语义字符串**（如 `reconcileFollowed`、
+   `direct magnet identity save failed`、`failed transiently; retrying`）。
+
+### B3 / B4 的处置
+
+- **B3 yt-dlp 入口隐藏：无需代码**。我们渲染层从未同步 yt-dlp UI，
+  入口天然不存在；已验证 renderer bundle 独立构建成功，设置页只有 FFmpeg。
+- **B4 依赖升级：延后**。`npm install -g pnpm@12.25.1` 因 harmonybrew 的 `pn`
+  垫片冲突报 EEXIST；重装会动 4335 个端侧文件；新代码只用现有依赖
+  （undici / better-sqlite3），旧依赖下 1281 测试全绿；minimatch 暴露面为 0。
+
+### 验证
+
+i18n 26 locales、boundaries 全 PASS、**全量相关测试 1281 passed / 40 skipped**、
+server+renderer bundle 均构建成功、verify-hap 全绿（r73）。
+产物语义核验全绿。
+
+### 下一步
+
+等 bug 对话把查验结论写进验收目录。真机验收由主人按验收目录逐项做。

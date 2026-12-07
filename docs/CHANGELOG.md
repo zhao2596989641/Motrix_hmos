@@ -3,6 +3,39 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r73 · 上游 v2.5.2 跟进主体完成（B1a/B1b/B2a/B2b）（2026-12-07）
+
+> 本轮把上游 v2.5.2 的**主体修复**全部合入。分工：上游对话实施，bug 对话独立查验。
+> 全部按"逐 hunk 手工合并"处理，因为多个文件带我们的移植补丁。
+
+- **B1a 下载正确性**：
+  - 关闭 HTTP gzip（**5 处：3 源码 + 2 测试**，bug 对话 E1 原交接只写了 3 处），
+    `extra/aria2.conf` 同步为 false；`aria2-legacy-http.ts` 本来就是 false，未动（E5）；
+  - 不可达路由 DNS 回退（#2572）：新增 `isUnreachableRouteFailure` / `shouldTriggerDnsFallback`，
+    `translate.ts` 把 exit code 1 + 路由不可达/SSL 握手失败细化为 NetworkError；
+  - 签名重定向续传（#2560）：`direct-resource-validator.ts` 整块换上游版（无我们的补丁），
+    身份哈希忽略临时签名参数、兼容新旧两种哈希、accept-encoding 默认 identity。
+- **B1b 磁力无子目录**（#2553/#2571，**最高风险**）：
+  - 整块换 3 个无补丁文件（create-task-handler / session-manager / magnet-tracker）及其测试；
+  - 新增 `direct-magnet-identity.ts` / `magnet-follow-reconciler.ts`；
+  - **逐 hunk 合并 `server/index.ts`**：2 处 import + handlePolledTasks 接力 +
+    skippedGids + 字段变化 requestSave。合并后核对 r65 的删除路径守卫与通知桥**都还在**；
+  - 补 4 个被新代码引用的支撑模块（media-url / media-selection-task / media-resolver /
+    header-replay 增强 / media-final-name 增强）。
+- **B2a 探针重试**（#2559/#2595）：E6 纠正——我们的补丁从**第 26 行**就重叠，不是 290 行。
+  保留我们的 probe 缓存 + 8s 超时 + SIGKILL 兜底，融入上游的瞬态重试（200/500/1000ms）
+  与 `Aria2ProbeError.probeCode`；engine-supervisor 透传 probeCode，
+  EngineFailureInfo/Payload 加可选字段。
+- **B2b DNS 刷新**（#2595）：新增 `aria2-network-dns.ts`（纯 Node，无 ArkTS），
+  在 `aria2-rpc-client.ts` 逐 hunk 接线（保留我们的快速退避补丁）。
+- **B3 yt-dlp 入口隐藏**：无需代码——我们从未同步渲染层 yt-dlp UI，入口天然不存在。
+- **B4 依赖升级**：**本轮延后**——pnpm 12 装不上（垫片 EEXIST）、重装风险大、
+  新代码在旧依赖下已验证全绿、minimatch 暴露面为 0。
+- 验证：i18n 26 locales、boundaries 全 PASS、**全量相关测试 1281 passed**、
+  server/renderer bundle 均构建成功、verify-hap 全绿。
+- 版本 `2.4.5.73` / `240500073`；产物 MD5 `ff886fde54b0b6296440924973768f49`。
+- 验收总目录：[ACCEPTANCE-UPSTREAM-v2.5.2.md](ACCEPTANCE-UPSTREAM-v2.5.2.md)
+
 ## r72 · 上游 v2.5.2 同步首批：引擎 motrix.27 + BT 端口迁移（2026-12-07）
 
 > 上游跟进对话的第一批实际落地（交接文档的 B1c + B2a 端口部分）。

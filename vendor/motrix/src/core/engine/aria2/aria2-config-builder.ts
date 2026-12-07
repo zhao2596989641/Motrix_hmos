@@ -318,7 +318,7 @@ export class Aria2ConfigBuilder {
       '--pause=false',
       '--pause-metadata=false',
       '--bt-seed-unverified=false',
-      '--http-accept-gzip=true',
+      '--http-accept-gzip=false',
       '--no-want-digest-header=false',
       // Remove unselected files when BT download completes. Without
       // this, piece-boundary writes leak partial / sparse placeholders

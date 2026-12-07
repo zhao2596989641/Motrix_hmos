@@ -25,6 +25,7 @@ import {
   PollingScheduler,
   type PollingTaskUpdateSource,
 } from '@core/engine/aria2/polling-scheduler'
+import { TASK_STATUS_FIELDS } from '@core/engine/aria2/task-status-fields'
 import { translateRawToTask } from '@core/engine/aria2/translate'
 import type { Aria2TaskStatus } from '@core/engine/aria2/types'
 import { WebSocketTransport } from '@core/engine/aria2/web-socket-transport'
@@ -118,6 +119,7 @@ import {
 import { taskRowToDownloadTask } from '@core/task/task-row-to-download-task'
 import { TaskUpdatePublisher } from '@core/task/task-update-publisher'
 import { TorrentMetaStoreImpl } from '@core/task/torrent-meta-store'
+import { reconcileFollowedMagnetTasks } from '@core/torrent/magnet-follow-reconciler'
 import { MagnetSelectionTimeout } from '@core/torrent/magnet-selection-timeout'
 import { MagnetTracker } from '@core/torrent/magnet-tracker'
 import { shouldSkipForPendingMagnetMetadata } from '@core/torrent/metadata-task-filter'
@@ -1125,7 +1127,27 @@ async function main() {
   ): Promise<void> {
     if (supervisor.getState() !== EngineState.Ready) return
     let dirty = false
+    // HarmonyOS port (upstream #2552/#2569): reconcile magnet metadata rows that
+    // already followed into a real BT child task, so no hash-named parent task
+    // is left behind. Runs before the main loop so skipped gids stay out of it.
+    const followedResult = await reconcileFollowedMagnetTasks(rawTasks, {
+      taskManager,
+      persistTask,
+      lookupFollowedTask: (gid) =>
+        rpcClient.tellStatus(gid, TASK_STATUS_FIELDS),
+      retireMetadataGid: (gid) => {
+        void adapter.removeDownloadResult(gid).catch((err: unknown) => {
+          log.warn(
+            { err, gid },
+            'failed to remove followed magnet metadata result'
+          )
+        })
+      },
+      log,
+    })
+    if (followedResult.dirty) dirty = true
     for (const raw of rawTasks) {
+      if (followedResult.skippedGids.has(raw.gid)) continue
       if (mediaRuntime.isSegmentTask(raw)) continue
       if (shouldSkipForPendingMagnetMetadata(raw, magnetTracker)) {
         continue
@@ -1180,6 +1202,23 @@ async function main() {
         if (outcome !== 'published') {
           if (taskManager.getById(existing.id) !== existing) continue
           taskManager.set(existing.id, merged)
+          // A direct magnet can resolve its real name and paths during this
+          // poll; persist immediately so an abrupt exit does not lose them.
+          if (
+            existing.name !== merged.name ||
+            existing.finalName !== merged.finalName ||
+            existing.diskPath !== merged.diskPath ||
+            existing.finalPath !== merged.finalPath
+          ) {
+            void sessionManager
+              .requestSave()
+              .catch((err: unknown) =>
+                log.warn(
+                  { err, taskId: existing.id },
+                  'direct magnet identity save failed'
+                )
+              )
+          }
         }
         dirty = true
       } else {

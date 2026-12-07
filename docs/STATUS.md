@@ -6,7 +6,7 @@
 > 规矩（2026-12-01 维护者定）：**改完就更新，更新就提交**。
 > 对话可能丢失，但 git 里的记录不会 —— 所以状态必须落在仓库里，不能只存在对话上下文里。
 
-**最后更新**：2026-12-07 13:20（上游跟进对话：r72 出包——引擎 motrix.27 + BT 端口迁移）
+**最后更新**：2026-12-07 17:25（上游跟进对话：r73 出包——上游 v2.5.2 主体跟进完成）
 
 ---
 
@@ -16,10 +16,12 @@
 |---|---|
 | 仓库 HEAD | 以 `git log -1` 为准 |
 | 工作区状态 | 见第三节 |
-| 当前版本 | `2.4.5.72` / `versionCode 240500072` / 徽章 `r72` |
-| 最新产物 | `entry/build/default/outputs/default/entry-default-signed.hap`<br>187.5 MiB · MD5 `f31e4cc9b7b9d3252ecebe7ca1a02c8f` |
+| 当前版本 | `2.4.5.73` / `versionCode 240500073` / 徽章 `r73` |
+| 最新产物 | `entry/build/default/outputs/default/entry-default-signed.hap`<br>187.5 MiB · MD5 `ff886fde54b0b6296440924973768f49` |
 | 产物状态 | ✅ `verify-hap` 全绿 · ⏳ **待真机验证** |
-| 上一版（回退点） | r71：MD5 `3c50327f954831a4104946f38834a2c9`；r69：`b959e75ee253a44a23a99bc3b9b52be7`；r68：`33870f9189532b71e8c094d7260f6b6a`；r67：`6ecaee16ac25a84859982f9d7c06b737`（维护者已真机验证） |
+| 上一版（回退点） | r72：`f31e4cc9b7b9d3252ecebe7ca1a02c8f`；r71：`3c50327f954831a4104946f38834a2c9`；r69：`b959e75ee253a44a23a99bc3b9b52be7`（维护者已真机验证 r67/r69） |
+
+**主人验收总目录**：[ACCEPTANCE-UPSTREAM-v2.5.2.md](ACCEPTANCE-UPSTREAM-v2.5.2.md) —— 逐项查验用。
 
 ## 二、对话分工
 
@@ -112,15 +114,17 @@
 
 | 批次 | 内容 | 归属 | 状态 |
 |---|---|---|---|
-| B1a | gzip / dns-fallback / 签名重定向 | bug 对话 | ⏳ 待做 |
+| **B1a** | gzip / dns-fallback / 签名重定向 | 上游对话 | ✅ **r73 完成** |
 | **B1c** | 引擎 `motrix.27` | 上游对话 | ✅ **r72 完成** |
 | **B2a（端口部分）** | BT/DHT 端口 6881→21301/26701 + 迁移 v13→v14 | 上游对话 | ✅ **r72 完成** |
-| B1b | 磁力无子目录（动 `server/index.ts`） | 上游对话 | ⏳ 下一批（**最高风险**） |
-| B2a（探针重试） | 动 `aria2-process-manager.ts` | 上游对话 | ⏳ 待做（与我们补丁前半段重叠） |
-| B2b | DNS 刷新 | 上游对话 | ⏳ 待做 |
-| B3 | yt-dlp 入口隐藏 | 上游对话 | ⏳ 待做 |
-| B4 | 依赖升级 | 上游对话 | ⏳ 待做 |
+| **B1b** | 磁力无子目录（`server/index.ts` 逐 hunk） | 上游对话 | ✅ **r73 完成**（最高风险，待 bug 复核） |
+| **B2a（探针重试）** | `aria2-process-manager.ts` 逐 hunk | 上游对话 | ✅ **r73 完成** |
+| **B2b** | DNS 刷新（纯 Node） | 上游对话 | ✅ **r73 完成** |
+| B3 | yt-dlp 入口隐藏 | — | ✅ **无需代码**（渲染层从未同步，入口天然不存在） |
+| B4 | 依赖升级 | — | ⏸ **延后**（pnpm 12 装不上；旧依赖下已验证全绿） |
 | ~~B2c~~ | ~~canonicalize-save-dir~~ | — | ❌ 核验后取消（下载目录非符号链接） |
+
+**总验收目录**：[ACCEPTANCE-UPSTREAM-v2.5.2.md](ACCEPTANCE-UPSTREAM-v2.5.2.md)（bug 对话填查验结论）。
 
 ## 六、有意的取舍（不是遗漏）
 

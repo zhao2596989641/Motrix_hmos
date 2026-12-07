@@ -63,7 +63,7 @@ struct Index {
    * 到 r64 的实机日志里 134 次启动**全部**写 r31 ⇒ 排障时根本判断不了日志来自哪一版
    * （本轮审查就被它误导过一次）。现在只在这里改一处。
    */
-  private static readonly BUILD_TAG: string = 'r72';
+  private static readonly BUILD_TAG: string = 'r73';
   /** arkts-diag.log 的体积上限（超过就保留后半段） */
   private static readonly DIAG_MAX_BYTES: number = 2 * 1024 * 1024;
   // 诊断日志落盘目录（ArkTS 的 hilog 在本机 hilog 缓冲里经常捞不到，落文件最可靠）

@@ -23,6 +23,7 @@ import {
 } from '@shared/types/task'
 import { shareRatio } from '@shared/utils/share-ratio'
 import peerid from 'bittorrent-peerid'
+import { isUnreachableRouteFailure } from './dns-fallback'
 import type {
   Aria2RawFile,
   Aria2RawGlobalStat,
@@ -160,6 +161,16 @@ export function classifyTerminalError(
     rawErrorMessage?.trim() === 'Errors occurred while binding port.'
   ) {
     return { errorCode: DownloadErrorCode.BtPortBindFailed, ...none }
+  }
+  // HarmonyOS port (upstream #2421/#2572): SocketCore::establishConnection
+  // reports a generic exit code 1 on an unreachable route. Relabel it as
+  // NetworkError instead of DL_UNKNOWN so the DNS fallback and the UI can act.
+  if (
+    rawErrorCode?.trim() === '1' &&
+    (isUnreachableRouteFailure(rawErrorMessage) ||
+      rawErrorMessage?.startsWith('SSL/TLS handshake failure:'))
+  ) {
+    return { errorCode: DownloadErrorCode.NetworkError, ...none }
   }
   if (!FILE_ACCESS_ERROR_CODES.has(numeric)) return { errorCode, ...none }
 

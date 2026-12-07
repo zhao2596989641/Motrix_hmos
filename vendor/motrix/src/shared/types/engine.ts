@@ -58,6 +58,8 @@ export interface EngineFailureInfo {
   reason: EngineFailureReason
   occurredAt: number
   technicalMessage: string | null
+  /** Underlying aria2 probe status (e.g. ENOENT / ETIMEDOUT), when available. */
+  probeCode?: string
 }
 
 /**
@@ -74,6 +76,8 @@ export interface EngineFailurePayload {
   reason: EngineFailureReason
   occurredAt: number
   technicalMessage: string | null
+  /** Underlying aria2 probe status (e.g. ENOENT / ETIMEDOUT), when available. */
+  probeCode?: string
 }
 
 /** Payload emitted after settings save while startup-only engine keys differ. */

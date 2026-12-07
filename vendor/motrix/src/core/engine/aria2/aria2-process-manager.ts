@@ -1,4 +1,9 @@
-import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import type {
+  ChildProcess,
+  ExecFileException,
+  ExecFileOptions,
+  SpawnOptions,
+} from 'node:child_process'
 import { execFile, spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { readFile, unlink } from 'node:fs/promises'
@@ -26,6 +31,20 @@ const STDERR_TAIL_LIMIT = 32 * 1024
 // 端侧：探针 execFile 在"上一次 aria2 刚被强杀"之后可能永不回调
 // （HarmonyOS 应用域里子进程 exit/SIGCHLD 事件会丢），必须自带超时。
 const PROBE_TIMEOUT_MS = 8_000
+// HarmonyOS port (upstream #2559/#2595): a bounded retry on transient probe
+// failures (file locks, permission blips, timeouts) avoids a false "binary
+// missing" verdict. Persistent codes such as ENOENT still fail immediately.
+const PROBE_RETRY_DELAYS_MS = [200, 500, 1000] as const
+const TRANSIENT_PROBE_ERROR_CODES = new Set([
+  'EBUSY',
+  'EACCES',
+  'EPERM',
+  'ETXTBSY',
+  'EAGAIN',
+  'EMFILE',
+  'ENFILE',
+  'ETIMEDOUT',
+])
 const OWNER_MARKER_PREFIXES = [
   '--conf-path=',
   '--save-session=',
@@ -58,6 +77,43 @@ type OwnerRecord = z.infer<typeof ownerRecordSchema>
 export interface Aria2ProcessManagerOptions {
   ownershipFilePath?: string
   inspector?: Aria2ProcessInspector
+}
+
+/**
+ * HarmonyOS port (upstream #2559): carries the underlying probe status code so
+ * EngineSupervisor can surface it in failure diagnostics instead of a bare
+ * "binary missing" message.
+ */
+export class Aria2ProbeError extends AppError {
+  constructor(
+    readonly probeCode: string,
+    message: string,
+    cause?: unknown
+  ) {
+    super(ErrorCode.EngineStartFailed, message, cause)
+  }
+}
+
+function probeErrorCode(error: unknown): string {
+  const details = error as ExecFileException | null
+  if (typeof details?.code === 'string' && details.code) return details.code
+  if (details?.killed) return 'ETIMEDOUT'
+  if (typeof details?.code === 'number') return `EXIT_${details.code}`
+  return details?.signal || 'NO_EXIT_STATUS'
+}
+
+function isTransientProbeError(error: unknown): boolean {
+  const details = error as ExecFileException | null
+  if (details?.killed) return true
+  if (typeof details?.code === 'string') {
+    return TRANSIENT_PROBE_ERROR_CODES.has(details.code)
+  }
+  return false
+}
+
+function delay(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export interface ExpectedAria2Process {
@@ -151,11 +207,38 @@ export class Aria2ProcessManager {
     }
 
     try {
-      const versionOutput = await this.execForOutput(binaryPath, ['--version'])
+      // HarmonyOS port (upstream #2559): retry a bounded number of times on
+      // transient probe failures before giving up. The cache below still
+      // short-circuits repeated probes of the same binary on restart.
+      const maxAttempts = 1 + PROBE_RETRY_DELAYS_MS.length
+      let versionOutput = ''
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          versionOutput = await this.execForOutput(binaryPath, ['--version'])
+          break
+        } catch (err) {
+          const retryDelayMs = PROBE_RETRY_DELAYS_MS[attempt - 1]
+          if (retryDelayMs !== undefined && isTransientProbeError(err)) {
+            log.warn(
+              { binaryPath, attempt, maxAttempts, code: probeErrorCode(err), retryDelayMs },
+              'aria2 binary probe failed transiently; retrying'
+            )
+            await delay(retryDelayMs)
+            continue
+          }
+          const code = probeErrorCode(err)
+          const message = err instanceof Error ? err.message : String(err)
+          throw new Aria2ProbeError(
+            code,
+            `Failed to probe aria2 binary at ${binaryPath} (${code}): ${message}`,
+            err
+          )
+        }
+      }
       const report = this.parseVersionOutput(versionOutput)
       if (!report) {
-        throw new AppError(
-          ErrorCode.EngineStartFailed,
+        throw new Aria2ProbeError(
+          'INVALID_VERSION_OUTPUT',
           `Unrecognized aria2 version output from ${binaryPath}`
         )
       }
@@ -201,15 +284,9 @@ export class Aria2ProcessManager {
       }
       const child = execFile(binaryPath, args, (err, stdout) => {
         if (err) {
-          settle(() =>
-            reject(
-              new AppError(
-                ErrorCode.EngineStartFailed,
-                `Failed to probe aria2 binary at ${binaryPath}: ${err.message}`,
-                err
-              )
-            )
-          )
+          // Pass the raw error through; probe() turns it into Aria2ProbeError
+          // with a proper probeCode, or retries it when transient.
+          settle(() => reject(err))
           return
         }
         settle(() => resolve(stdout))
@@ -217,8 +294,8 @@ export class Aria2ProcessManager {
       timer = setTimeout(() => {
         settle(() =>
           reject(
-            new AppError(
-              ErrorCode.EngineStartFailed,
+            new Aria2ProbeError(
+              'ETIMEDOUT',
               `Timed out probing aria2 binary at ${binaryPath} after ${String(PROBE_TIMEOUT_MS)}ms`
             )
           )
