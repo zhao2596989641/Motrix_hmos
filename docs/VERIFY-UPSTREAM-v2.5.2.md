@@ -11,14 +11,15 @@
 **方案整体可施工，四批划分合理。** 3 个阻塞项**全部核验通过**（端口能 bind、`networkInterfaces` 可用、
 迁移天然幂等），可以开工。
 
-但有 **7 条需要修正/补充**，其中 3 条会直接影响施工正确性：
+但有 **7 条需要修正/补充**，其中 2 条会直接影响施工正确性。
+**三个待确认项已在第八节由本对话直接定论**（维护者不传话），双方按此执行即可：
 
 | # | 级别 | 问题 |
 |---|---|---|
 | **E1** | 🔴 **必修** | §2.1 gzip 改动**漏了 2 个测试文件**，不改会让单测红 |
-| **E2** | 🔴 **必修** | §5.2 minimatch 版本号**写错了**（实际是 11.0.5，不是 11.0.8） |
+| **E2** | 🔴 必修→**已定论** | §5.2 minimatch 版本**写错**（实际 11.0.5）；已查明只跟 `@fastify/static` 一条链、且 `wildcard:false` 暴露面为 0 ⇒ **B4 顺带解决，不单开一轮** |
 | **E3** | 🟡 建议 | §3.2 迁移**已有现成测试**（46 条），应加幂等用例而不是靠推演 |
-| E4 | 🟡 建议 | §3.4 `canonicalize-save-dir` **可以跳过**（已实测下载目录不是符号链接） |
+| E4 | 🟡 建议→**已定论** | §3.4 `canonicalize-save-dir` **跳过**（实测下载目录及父目录都不是符号链接） |
 | E5 | 🟡 补充 | `aria2-legacy-http.ts` 里 gzip **本来就是 false**，改的时候别弄反 |
 | E6 | 🟡 补充 | §3.1 冲突行号**需要修正**（我们的补丁实际在 26/143/290/326 行） |
 | E7 | 🟢 澄清 | §7 版本号算术**没问题**（250500070 > 240500071，差约 1000 万） |
@@ -129,31 +130,66 @@ export function migrate(data) {
 > 我实测跑过相关测试（46 条迁移测试那批），`src/core/engine/aria2` 下的测试是**会跑的**，
 > 不是被 skip 的，所以不改必然红。
 
-### 🔴 E2：§5.2 minimatch 版本号写错
+### 🔴 E2：§5.2 minimatch 版本号写错 → **已定论：跟着 @fastify/static 升，不用单独处理**
 
-交接写"`minimatch` 11.0.8（3 个 CVE）"，**实际锁文件里是 `11.0.5`**：
+**原交接说法**："`minimatch` 11.0.8（3 个 CVE）"。
+
+**实测纠正**：锁文件里是 **`11.0.5`**，不是 `11.0.8`。
+
+**但更重要的发现 —— 我已经把整条链查清了，结论是"不用为它单开一项"**：
 
 ```
-$ rg 'minimatch@' pnpm-lock.yaml
-3242:  minimatch@10.2.6:
-3246:  minimatch@11.0.5:      ← 这里是 11.0.5
-3250:  minimatch@3.1.5:
-3253:  minimatch@5.1.9:
-3257:  minimatch@9.0.9:
+=== 谁引用 minimatch（解 pnpm-lock）===
+  @electron/asar@3.4.1      -> 3.1.5
+  @electron/universal@2.0.3 -> 9.0.9
+  @ts-morph/common@0.27.0   -> 10.2.6
+  app-builder-lib@26.18.1   -> 10.2.6
+  dir-compare@4.2.0         -> 3.1.5
+  filelist@1.0.6            -> 5.1.9
+  glob@14.0.4               -> 11.0.5   ← 唯一用 11 的
+  glob@7.2.3                -> 3.1.5
+
+=== 谁依赖 glob@14 ===
+  @fastify/static@10.1.11 -> glob 14.0.4    ← 唯一
 ```
 
-另外 `node_modules/minimatch` 的**顶层解析版本是 3.1.5**（有 5 个副本：顶层、`@fastify/static`、
-`@electron/universal`、`filelist`、`@ts-morph/common`）。
+**关键**：`minimatch@11` **只来自 `@fastify/static → glob@14 → minimatch@11`**
+（其余 6 条链是 Electron 构建期依赖，**不进端侧包**）。
 
-**影响**：
+**端侧包实测**（`entry/src/main/resources/resfile/app/node_modules`）：
 
-- 若按"11.0.8"去找，会找不到；
-- 真正要修的是 **11.0.5 → 11.0.8**（或更高）；
-- **但注意**：`@fastify/static` 有自己嵌套的 minimatch，升级 `@fastify/static` 到 11 会连带它；
-  顶层 3.1.5 属于别的依赖链，**不一定能靠 `pnpm update minimatch` 一次搞定**。
+```
+top    glob = 7.2.3      top    minimatch = 3.1.5
+nested @fastify/static/node_modules/glob = 14.0.4
+nested @fastify/static/node_modules/minimatch = 11.0.5   ← 这个才是跟着包的
+```
 
-> **建议**：B4 里先 `pnpm why minimatch` 看清 5 条链，再决定升哪个。
-> 这一条我建议**从"1 轮"调整为"先查一条链、再决定范围"**。
+**暴露面 = 0**：
+
+```ts
+// src/server/http/app.ts:399-403
+await app.register(fastifyStatic, {
+  root: opts.rendererDir,
+  prefix: '/',
+  wildcard: false,        // ← glob() 只在 wildcard:true 时才调用
+})
+// src/@fastify/static/index.js:194
+const files = await glob('**/**', {...})   // wildcard:false 时根本不会执行
+```
+
+`@fastify/static` 只在 `wildcard: true` 时调 `glob()`，我们设的是 `false`
+⇒ **minimatch 在运行期一次都不会被调用**，那 3 个 CVE 打不到我们。
+
+**结论（E2 定论）**：
+
+1. B4 里**照常把 `@fastify/static` 升到 ^11**（上游就是这么做的），它的 `glob` 依赖会连带刷新；
+2. **不要**单独去动顶层 `minimatch@3.1.5`（那属于 `@electron/asar` / `dir-compare` / `glob@7`，
+   **全是 Electron 构建期依赖，不进端侧包**，改了徒增风险）；
+3. **不要**为 minimatch 单开一轮 —— 它跟着 B4 自动解决，且当前暴露面为零，
+   优先级应**低于** §5.1 里那几个大版本升级（尤其 `@fastify/static` 自身的 10→11）。
+
+> 也就是说：交接 §5.2 把它列成独立"安全修复项"是**过虑了**，
+> 建议降级为"B4 顺带，无需单独验证"。
 
 ---
 
@@ -161,27 +197,35 @@ $ rg 'minimatch@' pnpm-lock.yaml
 
 ### 🟡 E3：迁移测试应加幂等用例（见 §1.3）
 
-### 🟡 E4：§3.4 `canonicalize-save-dir` —— 建议**跳过**
+### 🟡 E4：§3.4 `canonicalize-save-dir` —— **定论：本轮跳过，不做**
 
-交接说"若确认不需要就省一轮"。**我实测了**：
+**实测证据**：
 
 ```
 $ ls -ld /storage/Users/currentUser/Download/com.lyldeer.motrix
 drwxrws--x 3 ... /storage/Users/currentUser/Download/com.lyldeer.motrix
 $ readlink /storage/Users/currentUser/Download/com.lyldeer.motrix
-(不是符号链接)
+(空 —— 不是符号链接)
+
+$ ls -ld /storage/Users/currentUser/Download /storage/Users/currentUser
+drwxrws--x ... /storage/Users/currentUser/Download      ← 真实目录
+drwxrws--x ... /storage/Users/currentUser              ← 真实目录
 ```
 
-父目录 `Download/`、`Users/currentUser/` 也都是真实目录。
+整条路径链上**没有一级是符号链接**。
 
-**结论**：
+**判断依据**：这一项是**防御性改动**（防"用户把下载目录设成符号链接"），
+不是修已知 bug。我们默认目录不是链接，用户手选目录才可能碰上，
+而真碰上了会表现为 finalize-fs 的 `O_NOFOLLOW` 报错——**是可诊断的、不是静默错误**。
 
-- 默认下载目录**不是符号链接** ⇒ `canonicalize-save-dir` 对我们**没有实际收益**；
-- 但用户**可以自己选目录**（「下载目录 picker」允许选文档目录）——理论上仍可能是符号链接；
-- **建议**：**B2 里不做**，等真出现"用户选了符号链接目录导致 finalize-fs `O_NOFOLLOW` 失败"
-  的真实反馈再说（这一项是**防御性**改动，不是修复已知 bug）。
+**定论**：
 
-> 这条能省下 1 轮的接线工作（`server/index.ts` + `server/ipc/commands.ts` 两处接线 + 测试）。
+- **本轮 B2 不做此项**，从四批计划里移除；
+- 记进 `docs/FEATURE-MATRIX.md` 的"已知不跟"清单（附触发条件）；
+- 若将来真收到"选了符号链接目录 → 落盘失败"的反馈，再单独一轮补上
+  （接线点已确认：`server/index.ts` 传 `prepareSaveDir`、`server/ipc/commands.ts` 前置规范化）。
+
+> 省下：1 轮接线 + 2 处测试。
 
 ---
 
@@ -247,24 +291,23 @@ vendor/motrix/src/core/engine/aria2/aria2-legacy-http.ts:28:  'http-accept-gzip'
 
 ---
 
-## 六、给主对话的执行建议（排序微调）
+## 六、最终执行顺序与归属（已定，不需要再传话）
 
-按**风险从低到高**重排（原交接是按价值排的）：
+按**风险从低到高**重排（原交接是按价值排的），并标上归属：
 
-| 批次 | 内容 | 调整 |
-|---|---|---|
-| **B1a** | §2.1 gzip（**5 处**，含 2 测试）+ §2.3 dns-fallback + §2.4 签名重定向 | 纯逻辑，零接线 |
-| **B1b** | §2.2 磁力（**最危险**，动 `server/index.ts`） | 单独一轮，别和别的混 |
-| **B1c** | §2.5 引擎 `.27` | 独立，只换二进制 |
-| **B2a** | §3.2 BT 端口（探针已过）+ §3.1 探针重试（**冲突面比预想大**） | 逐 hunk |
-| **B2b** | §3.3 DNS 刷新 | 需开 TUN 验收 |
-| ~~B2c~~ | ~~§3.4 canonicalize~~ | **建议跳过**（E4） |
-| **B3** | yt-dlp 入口隐藏 | 纯渲染层 |
-| **B4** | 依赖（**先查 minimatch 5 条链**） | 见 E2 |
+| 批次 | 内容 | 归属 | 调整说明 |
+|---|---|---|---|
+| **B1a** | §2.1 gzip（**5 处**，含 2 测试）+ §2.3 dns-fallback + §2.4 签名重定向 | **bug 修复对话** | 纯逻辑、零接线、可单测 ⇒ **第一轮就做** |
+| **B1b** | §2.2 磁力无子目录 | 上游对话 | **最危险**（动 `server/index.ts`），单独一轮 |
+| **B1c** | §2.5 引擎 `.27` | 上游对话 | 只换二进制，它已核验校验值 |
+| **B2a** | §3.2 BT 端口迁移 + §3.1 探针重试 | 上游对话 | 端口已实测可用；探针重试**冲突面比预想大**（见 E6），逐 hunk |
+| **B2b** | §3.3 DNS 刷新 | 上游对话 | 需开 TUN 验收 |
+| ~~B2c~~ | ~~§3.4 canonicalize-save-dir~~ | — | **已取消**（E4 定论） |
+| **B3** | yt-dlp 入口隐藏 | 上游对话 | 纯渲染层 |
+| **B4** | 依赖升级（`@fastify/static` ^11 连带解决 minimatch） | 上游对话 | 见 E2 定论 |
 
-**建议第一轮就做 B1a**：3 项都是纯逻辑、零接线、可单测覆盖，风险最低，能最快拿到"下载正确性"的收益。
-
----
+**第一批（B1a）就做这 3 项**：都是纯逻辑、零接线、可单测覆盖，能最快拿到"下载正确性"收益，
+且完全不碰冲突文件。
 
 ## 七、验收清单（我这边补的，主对话出包后可以用）
 
@@ -279,13 +322,48 @@ vendor/motrix/src/core/engine/aria2/aria2-legacy-http.ts:28:  'http-accept-gzip'
 
 ---
 
-## 八、需要主对话确认的 3 件事
+## 八、三个待确认事项 —— **已由本对话定论，不需要再传话**
 
-1. **E4 是否同意跳过 `canonicalize-save-dir`**？（我建议跳过，省 1 轮）
-2. **E2 的 minimatch**：是只升 `@fastify/static` 那条链，还是全升？（需先跑 `pnpm why`）
-3. **B1a 由谁做**？我可以做（纯逻辑 + 单测好覆盖），也可以留给你。
+> 维护者明确表示不负责在两对话间传话，所以这三项我直接定了，
+> 结论写在这里，双方按此执行即可。
 
----
+### 结论 1（原 E4）：`canonicalize-save-dir` —— **跳过，本轮不做**
+
+- 依据：实测下载目录及其父目录**都不是符号链接**，属防御性改动而非修 bug；
+- 处置：从 B2 移除，记入 `FEATURE-MATRIX` 的"已知不跟"；
+- 触发条件：若真出现"用户选了符号链接目录导致落盘失败"，再单独补一轮。
+
+### 结论 2（原 E2）：minimatch —— **跟着 `@fastify/static` 升，不单独处理**
+
+- 依据：`minimatch@11` 只来自 `@fastify/static → glob@14` 这一条链；
+  其余 6 条链全是 Electron 构建期依赖，**不进端侧包**；
+- 且 `wildcard: false` ⇒ `glob()` 运行期**永不调用** ⇒ 当前暴露面为 0；
+- 处置：B4 里把 `@fastify/static` 升到 `^11`（上游同款），连带解决；
+  **不动**顶层 `minimatch@3.1.5`；不为此单开一轮，优先级低于其他大版本升级。
+
+### 结论 3（原 B1a 归属）：**B1a 由 bug 修复对话做**
+
+理由：
+
+1. B1a 三项（gzip 5 处 / dns-fallback / 签名重定向）**全是纯逻辑、零接线、可单测**，
+   与我这条线的性质一致（我一直在做"定位 → 最小修复 → 门禁"）；
+2. 上游对话接下来要处理的是**冲突合并**（`server/index.ts`、`aria2-process-manager.ts`），
+   这是它的强项且上下文都在它那边，不应被纯逻辑项打断；
+3. B1a 可以立刻开工，不必等上游对话排期。
+
+**分工确认**：
+
+| 批次 | 归属 |
+|---|---|
+| **B1a**（gzip / dns-fallback / 签名重定向） | **bug 修复对话** |
+| B1b（磁力无子目录，动 `server/index.ts`） | 上游对话 |
+| B1c（引擎 `.27`） | 上游对话（它已核验校验值） |
+| B2a（BT 端口 + 探针重试） | 上游对话（冲突合并） |
+| B2b（DNS 刷新） | 谁先空谁做，建议上游（与 B1b 同文件域） |
+| B3（yt-dlp 入口隐藏） | 上游对话（纯渲染层，它熟悉媒体卡片） |
+| B4（依赖） | 上游对话 |
+
+> B1a 我会在开工时先写 `testplans` 再动手；出包后若需要真机验收，再由维护者装包。
 
 ## 九、参考
 

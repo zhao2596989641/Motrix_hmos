@@ -411,4 +411,21 @@ r71（`2.4.5.71` / `240500071`），待真机验证：
 **方案整体可施工，四批划分合理**，建议把 B1 再拆细（B1a 纯逻辑 → B1b 磁力最危险 → B1c 引擎），
 第一轮先做 B1a（3 项纯逻辑、零接线、可单测覆盖）。
 
-**未改任何实现代码**，等上游对话确认 E4/E2/B1a 归属后开工。
+**未改任何实现代码。** 原计划"等上游对话确认"，但维护者不传话 ⇒ 三个待确认项已自行定论（见下）。
+
+### 补充：三个待确认事项已自行定论（维护者不传话）
+
+维护者明确"不负责传话"，所以我把原第八节的三问直接定了，并写进
+[VERIFY-UPSTREAM-v2.5.2.md](../VERIFY-UPSTREAM-v2.5.2.md) 第八节：
+
+1. **`canonicalize-save-dir` → 跳过**。实测下载目录及父目录都不是符号链接
+   （`readlink` 为空），属防御性改动不是修 bug。从 B2 移除。
+2. **minimatch → 跟着 `@fastify/static` 升，不单独处理**。查清了整条链：
+   `minimatch@11` 只来自 `@fastify/static → glob@14`；其余 6 条链
+   （`@electron/asar`/`dir-compare`/`filelist`/`ts-morph`/`app-builder-lib`/`glob@7`）
+   **全是 Electron 构建期依赖，不进端侧包**。而且 `app.ts` 里 `wildcard: false`
+   ⇒ `@fastify/static` 的 `glob()` **运行期永不调用** ⇒ 当前暴露面为 0。
+   B4 升 `@fastify/static` 到 ^11 会连带解决，不给它单开一轮。
+3. **B1a 由 bug 修复对话做**。三项纯逻辑/零接线/可单测，与我这条线性质一致；
+   上游对话接下来要做冲突合并（`server/index.ts`、`aria2-process-manager.ts`），
+   不该被纯逻辑项打断。

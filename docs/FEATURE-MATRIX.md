@@ -139,6 +139,8 @@ r33~r35 又把「托盘面板改成 Clash 风格（玻璃 + 网速图 + 任务�
 | D10 | 上游 patch 管理（20 个文件 + dist 重建流程） | 🟡 | r31 交接已写构建顺序；尚未做成 patch 文件/脚本，上游升级会痛 |
 | D11 | 崩溃/异常可观测 | 🟡 | 本地有 `arkts-diag.log` / `node-output.log`；无上报（自用可接受） |
 | D12 | r31 HAP 装机回归 | ⏸ | 项目作者待测：三页（下载/Trackers/插件）页头拖拽 + 通知 + 标题栏按钮 |
+| D13 | 上游 `canonicalize-save-dir`（符号链接下载目录规范化） | ⏸ | **2026-12-07 定论跳过**：实测 `Download/com.lyldeer.motrix` 及父目录都不是符号链接，属防御性改动。触发条件：用户手选符号链接目录导致 finalize-fs `O_NOFOLLOW` 报错时再补。见 [VERIFY-UPSTREAM-v2.5.2.md](VERIFY-UPSTREAM-v2.5.2.md) |
+| D14 | 上游 `minimatch` 升级（CVE） | ⏸ | **2026-12-07 定论：不单独处理**。`minimatch@11` 只随 `@fastify/static → glob@14` 出现，且 `wildcard:false` ⇒ 运行期不调用；B4 升 `@fastify/static` 时连带解决 |
 
 ---
 

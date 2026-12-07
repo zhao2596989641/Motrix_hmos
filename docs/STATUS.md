@@ -73,10 +73,13 @@
    **后端没就绪时点关闭**应收进托盘而不是退出；反复"关闭→唤回"5 次稳定。
    同时带走 r69（托盘「打开文件位置」不弹主窗口）、r68（三键配色 + 托盘图表配色）、
    r66 遗留项。
-2. **上游 v2.5.2 同步**：交接已核验（[VERIFY-UPSTREAM-v2.5.2.md](VERIFY-UPSTREAM-v2.5.2.md)）。
-   3 个阻塞项全过（端口可 bind / networkInterfaces 可用 / 迁移天然幂等），
-   **但有 2 处必修**：gzip 漏了 2 个测试文件、minimatch 版本应是 11.0.5 而非 11.0.8。
-   建议第一轮先做 B1a（gzip + dns-fallback + 签名重定向，纯逻辑零接线）。
+2. **上游 v2.5.2 同步**：交接已核验（[VERIFY-UPSTREAM-v2.5.2.md](VERIFY-UPSTREAM-v2.5.2.md)），
+   三个待确认项**已自行定论**（维护者不传话）：
+   - 3 个阻塞项全过（端口可 bind / `networkInterfaces` 可用 / 迁移天然幂等）；
+   - **必修**：gzip 是 **5 处**（含 2 个测试文件），不改必红；
+   - `canonicalize-save-dir` **跳过**、minimatch **随 `@fastify/static` 升**（不单开一轮）；
+   - **B1a 归 bug 修复对话**（纯逻辑/零接线/可单测），B1b 起归上游对话。
+   - 下一步：**B1a 开工**（gzip + dns-fallback + 签名重定向）。
 3. **打 tag** `v0.2.0-harmonyos`，与现有 `v0.1.x` 对齐。
 
 ### 中优先级
