@@ -283,7 +283,13 @@ src/core/torrent/magnet-follow-reconciler.ts  188 行
 2. 变化时写一个通知文件（复用现有文件桥模式，如 `net-changed.jsonl`）；
 3. `main.mjs` 轮询到后用 operator cookie 发 RPC 触发清 DNS。
 
-**风险**：这是本轮**唯一需要写新 ArkTS 代码**的项，建议单独一轮、单独验。
+**风险**：中。
+
+> **⚠️ 2026-12-07 更正**：本节早先写"这是唯一需要写新 ArkTS 代码的项"，**这是错的**。
+> 后来的核查发现 `aria2-network-dns.ts` 是**纯 Node 实现**（`node:os` 的
+> `networkInterfaces()` + `node:dns` 的 `getServers()`），**不需要 ArkTS**。
+> 详细实现与接线见 [HANDOVER-UPSTREAM-v2.5.2.md](HANDOVER-UPSTREAM-v2.5.2.md) §3.3。
+> 唯一遗留的待验点：鸿蒙的 `networkInterfaces()` 能否枚举到 TUN 接口。
 
 #### (8) 符号链接 saveDir 规范化
 
