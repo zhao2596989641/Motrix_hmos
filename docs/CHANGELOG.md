@@ -3,6 +3,33 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r71 · 修复「后端没就绪就关窗 → 应用直接退出」（SIGABRT）（2026-12-07）
+
+> 维护者复现：应用刚起来、后端还没完全就绪时点关闭按钮（本意是收进托盘继续下载），
+> 结果整个应用退掉了。
+
+- **这次是真崩溃**（纠正 r70 的判断）：日志里有
+  `APPSPAWN: Unexpected call: exit(0)` → `DfxSignalHandler: signo(6)` →
+  `AppMS: PROCESS_KILL ... reason=Cpp Crash` → `exit with signal:6`。
+  机制是：进程里有人调了 **libc `exit()`**，而 appspawn 只允许 `_exit()` ⇒ `abort()` → SIGABRT。
+  它**绕过 JS 层**，所以不会生成 `host-failed.json`，`process.exit` 覆盖也拦不住。
+- **已确认并修复的触发路径**：残留的 `host-stop-request` 会杀死下一次启动。
+  上一实例写完停止信号后 **90ms** 就退出（23:14:13.851 → 13.941），
+  而 host 的 `stopTimer` 轮询间隔是 **1500ms**，清理文件的 `unlinkSync` 只在"读到之后"执行
+  ⇒ 文件留在盘上；新实例第一次 tick 读到它就会 `exitAllowed=true; realExit(0)`。
+  **修法**：`scripts/host/main.mjs` 启动最早期删除残留的 `host-stop-request` 并记日志。
+- **进程模型纠正**：`BackGroundAbility` / `statusBarView` 是**独立进程**
+  （`com.lyldeer.motrix:entry:BackGroundAbility:9`、`:statusBarView`），
+  r70 里"单进程模型"的说法作废。
+- **采集器自我修正**（r70 引入的 bug）：faultlog 文件名真实格式是
+  `cppcrash-<pid>-<ts>.json`（**不含包名**），r70 按包名过滤把它们全滤掉了。
+  现在改为「带包名直接收，否则用 pid 校验 `/proc/<pid>` 已消失」，
+  并输出 `faultlog-manifest.txt`；`crash-trace.txt` 增加「结论速览」，直接点出
+  `Unexpected call: exit(` / CppCrash / `signal:6`。
+- 门禁：新增 `scripts/check-stale-stop-cleanup.mjs`（4 项，含负向验证）；
+  日志门禁扩到 33 项后保持全绿。
+- 版本 `2.4.5.71` / `240500071`；徽章 `HarmonyOS Port r71`。
+
 ## r70 · 日志脚本补齐崩溃取证（faultlog + crash-trace）（2026-12-06）
 
 > 维护者报了"闪退"，导出的日志里却找不到任何崩溃痕迹。本轮不改业务代码，

@@ -267,3 +267,82 @@ UIExtensionAbility 并关闭其窗口，不触碰主窗口）；成功分支改�
 若确实是从托盘右键"退出"触发的正常退出，那属于预期行为（只是观感像闪退）；
 若不是用户主动退出，那"后台 Ability 被销毁 → 整进程被杀"就是真 bug，
 需要把 `BackGroundAbility`/`TrayStatusBarAbility` 拆到独立进程（`"process"` 字段）。
+
+---
+
+## 2026-12-07 · r71：定位「后端没加载完就关窗 → 直接退出」的 SIGABRT
+
+**维护者复现步骤**：应用刚起来、后端还没完全就绪时点关闭按钮
+（本意是"收进托盘继续下载"），结果应用整个退掉了。
+
+### 日志证据（`logs/export-20261206-231507/`）
+
+这次抓到的是**真崩溃**，不是正常退出（纠正我在 r70 的判断）：
+
+```
+23:14:22.897 14537 15144 F C02C11/com.lyldeer.motrix/APPSPAWN:
+  [appspawn_server.c:72]Unexpected call: exit(0)
+23:14:22.898 14537 15144 I DfxSignalHandler: signo(6), si_code(-6),
+  pid(14537), processName(com.lyldeer.motrix), threadName(MainThread)
+23:14:23.157 AppMS: PROCESS_KILL pid=14537 ... reason=Cpp Crash
+23:14:23.199 appspawn: com.lyldeer.motrix with pid 14537 exit with signal:6
+```
+
+- **SIGABRT 的直接成因**：有人调了 libc `exit()`。鸿蒙 appspawn 只允许 `_exit()`，
+  遇到 `exit()` 就 `abort()`（`Unexpected call: exit(0)`）⇒ 进程被 SIGABRT 打死。
+- **为什么 JS 层的 exit 拦截没生效**：没生成 `host-failed.json`、`node-output.log` 里
+  也没有 `process.exit(…) 被拦截`，说明**不是** `process.exit()` 走的（那是 JS 层，
+  会被 main.mjs 覆盖）。是原生 libc `exit()` —— 覆盖不到。
+- **进程模型纠正（r70 说错了）**：`BackGroundAbility` / `statusBarView` 是
+  **独立进程**（日志里是 `com.lyldeer.motrix:entry:BackGroundAbility:9`、
+  `m.lyldeer.motrix:statusBarView`），不是单进程。r70 那句"单进程模型"结论作废。
+
+### 已确认并修复的 bug：残留 `host-stop-request` 会杀死下一次启动
+
+上一实例 55683 的时间线：
+
+```
+23:14:13.851  MOTRIX-ABILITY: stop request written        ← 写入 <filesDir>/host-stop-request
+23:14:13.941  appspawn: pid 55683 exit with code:0         ← 90ms 后就退了
+```
+
+host 的 `stopTimer` 轮询间隔是 **1500ms**，而清理该文件的 `fs.unlinkSync(stopPath)`
+**只在"读到文件之后"才执行** ⇒ 这个实例活得太短，根本没轮到 tick，
+**文件就留在盘上**。下一个实例起来后 `stopTimer` 第一次 tick 会读到"上一轮的停止请求"，
+执行 `exitAllowed = true; realExit(0)` 把新进程送走。
+
+**修法**（`scripts/host/main.mjs`）：启动最早期（`host-failed.json` 清理旁边）
+主动删掉残留的 `host-stop-request`，并打一条日志。
+语义上这个文件只对"当前这一次运行"有意义，跨进程无效。
+
+**门禁**：`scripts/check-stale-stop-cleanup.mjs`（4 项：存在清理、在 stopTimer 之前、
+包 try/catch、有日志）。做了负向验证（抽掉清理 → 必红）。
+
+### 采集器的自我修正（我 r70 引入的 bug）
+
+r70 的 faultlog 采集按 `*com.lyldeer.motrix*` 过滤文件名，
+但 OHOS 的**真实命名是 `cppcrash-<pid>-<ts>.json`**（不含包名）⇒ 全被滤掉，
+所以上一次导出里一条 faultlog 都没有（这次也是靠 hilog 反推的）。
+
+已修（`scripts/gather-logs.sh`）：
+- 名字带包名 → 直接收；
+- 否则按 `<类型>-<pid>-` 取 pid，再验证 `/proc/<pid>` 已消失或在 hilog 里见过 → 收；
+- 另出 `faultlog-manifest.txt`（列出目录内容，能区分"没崩过"和"读不到目录"）；
+- `crash-trace.txt` 新增「## 0) 结论速览」：直接点出 `Unexpected call: exit(` /
+  CppCrash / `signal:6`，并说明"绕过 JS 层所以没有 host-failed.json"。
+
+### 诚实交代：仍未百分之百锁定 exit() 的调用者
+
+SIGABRT 的**机制**已经确定（libc `exit()` → appspawn abort），残留 stop 文件这条
+**已被证实会导致同样的现象**并已修复；但 23:14:22.897 那一次崩溃，
+按时间线（stopTimer 首 tick 应在 23.922，崩溃在 22.897）**早于**可能读到旧文件的时间点，
+所以那一次还可能有另一个 `exit()` 调用点。
+下一版装了 r71 若仍复现，`crash-trace.txt` 的「结论速览」＋真正的 faultlog 堆栈
+（现在能采到了）会直接给出调用栈。
+
+### 产物
+
+r71（`2.4.5.71` / `240500071`），待真机验证：
+① 后端未就绪时点关闭 → 应正常收进托盘、不退出；
+② 反复"关闭→托盘唤回"若干次稳定；
+③ 若仍退出，按上文抓 `--start/--stop` 日志（现在会带 faultlog 堆栈）。
