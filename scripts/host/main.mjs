@@ -112,6 +112,26 @@ try {
   fs.unlinkSync(path.join(sandboxHome, 'host-failed.json'))
 } catch {}
 
+// ★ r71：**残留的停止信号必须在启动时清掉**，否则它会立刻杀掉这一次运行。
+//
+// 真机证据（2026-12-06 23:14）：上一实例 55683 在 13.851 写了 host-stop-request，
+// 13.941 就退出了 —— 只活了 90ms，而 stopTimer 的轮询间隔是 1500ms，
+// 它**根本来不及**走到 `fs.unlinkSync(stopPath)` 那一步，文件就留在盘上了。
+// 下一次启动（新实例 14537）虽然重新创建了 stopTimer，但文件还在，
+// 第一次 tick 就会读到"上一轮的停止请求"并放行真退出。
+//
+// 语义上这个文件是"给**当前这一次运行**的停止请求"，跨进程没有意义 ⇒ 启动即清。
+// （与上面 host-failed.json 同理，但要单独写，因为它在另一个目录层级且是退出通道。）
+const staleStopPath = path.join(sandboxHome, 'host-stop-request')
+try {
+  if (fs.existsSync(staleStopPath)) {
+    fs.unlinkSync(staleStopPath)
+    log('清理了上一轮残留的 host-stop-request（否则本次启动会被立刻终止）')
+  }
+} catch (error) {
+  log('清理残留 host-stop-request 失败：', error && error.message)
+}
+
 fs.mkdirSync(dataDir, { recursive: true })
 fs.mkdirSync(path.join(dataDir, 'tmp'), { recursive: true })
 fs.mkdirSync(path.join(dataDir, 'home'), { recursive: true })

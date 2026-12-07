@@ -368,24 +368,51 @@ pull_tail "$FILES/ability-diag.log" "ability-diag.log" "$DIAG_TAIL" || true
 # 导出里就找不到任何崩溃证据，只能靠 hilog 侧推（结论是"正常退出 exit 0"）。
 # 路径按 OHOS 顺序尝试；设备侧可能需要 shell 权限，失败只记 _hdc-errors.txt。
 say "崩溃/冻屏取证（faultlog）"
+# ★ 文件名**不一定是** "包名"，OHOS 的真实命名是：
+#     cppcrash-<pid>-<ts>.json / jscrash-<包名>-<ts>.log / appfreeze-<包名>-<ts>.log
+# r70 第一版按 "*包名*" 过滤，结果 cppcrash-14537-... 因为不含包名被**整个漏掉**
+# （2026-12-06 那次真崩就是这么丢的）。现在改成两段式：
+#   ① 名字里带包名 → 直接收；
+#   ② 否则按 "<类型>-<pid>-" 取出 pid，再用 `ls -l /proc/<pid>` 校验已消失
+#      （崩溃进程必然已不在），并且在 hilog 里见过该 pid → 收。
+# 宁可多收几个也别漏，反正都是本机同一时段的小文本。
 FAULT_DIRS="/data/log/faultlog/faultlogger /data/log/faultlog/temp /data/log/faultlog"
 FAULT_FOUND=0
 for d in $FAULT_DIRS; do
   NAMES=$("$HDC" shell "ls -1t $d 2>/dev/null | head -40" 2>/dev/null | tr -d '\r' || true)
   [ -n "$NAMES" ] || continue
-  # 只取与本应用相关的（名字里带 bundleName）以及最近的 AppFreeze/JSCrash/CppCrash
   for n in $NAMES; do
+    KEEP=0
     case "$n" in
-      *com.lyldeer.motrix*) ;;
-      *) continue ;;
+      *com.lyldeer.motrix*) KEEP=1 ;;
+      cppcrash-*|jscrash-*|appfreeze-*|*.dmp)
+        # 取 "类型-<pid>-" 或 "类型-<pid>." 里的 pid
+        FPID=$(printf '%s' "$n" | sed -n 's/^[a-z]*-\{0,1\}\([0-9][0-9]*\).*/\1/p')
+        if [ -n "$FPID" ]; then
+          # 崩溃进程已消失（/proc/<pid> 不存在）或 hicollie 里见过它
+          if ! "$HDC" shell "test -d /proc/$FPID" >/dev/null 2>&1; then KEEP=1; fi
+          if [ "$KEEP" = 0 ] && grep -q " $FPID " "$OUT/hilog-full.txt" 2>/dev/null; then KEEP=1; fi
+        fi
+        ;;
     esac
+    [ "$KEEP" = 1 ] || continue
     pull "$d/$n" "faultlog_$(echo "$d" | tr '/' '_')_$n" || true
     FAULT_FOUND=$((FAULT_FOUND + 1))
   done
 done
+# 顺带把目录清单也留下：能看到还有哪些（含别的应用的）以及时间
+{
+  echo "## /data/log/faultlog 目录清单"
+  for d in $FAULT_DIRS; do
+    echo "### $d"
+    "$HDC" shell "ls -lat $d 2>/dev/null | head -20" 2>&1 | tr -d '\r' || true
+    echo
+  done
+} >"$OUT/faultlog-manifest.txt" 2>&1 || true
 if [ "$FAULT_FOUND" = 0 ]; then
-  echo "   [info] 设备侧没有本应用的 faultlog（要么没崩过，要么 shell 读不到 /data/log）"
-  echo "          —— 这两者含义完全不同：读不到时请人工确认 faultlog 目录权限"
+  echo "   [info] 没采到本应用 faultlog 条目（看 faultlog-manifest.txt 判断是'没崩过'还是'读不到目录'）"
+else
+  echo "   [ok] faultlog 条目 $FAULT_FOUND 个"
 fi
 
 # ── 崩溃/冻屏线索汇总（hilog 侧）─────────────────────────────────────────────
@@ -394,6 +421,27 @@ CRASH_TRACE="$OUT/crash-trace.txt"
 if [ -s "$OUT/hilog-full.txt" ]; then
   {
     echo "### 采集时间：$(date '+%Y-%m-%d %H:%M:%S %z')"
+    echo
+    echo "## 0) 结论速览（先看这一段）"
+    # exit code:0 = 正常退出；signal:N = 被杀/崩（6=SIGABRT, 9=SIGKILL, 11=SIGSEGV）
+    ABORT_LINE=$(grep -iE 'Unexpected call: exit\(' "$OUT/hilog-full.txt" 2>/dev/null | tail -1)
+    # 注意：`grep -c` 无匹配时会**输出 0 并返回 1**，再 `|| echo 0` 就变成 "0\n0"。
+    # 统一走同一条 `tr -cd 0-9` 只留数字，空则补 0。
+    num() { printf '%s' "${1:-}" | tr -cd '0-9'; }
+    CPPCRASH=$(num "$(grep -icE 'reason=Cpp Crash|cppcrash-' "$OUT/hilog-full.txt" 2>/dev/null)")
+    SING6=$(num "$(grep -cE 'exit with signal:6' "$OUT/hilog-full.txt" 2>/dev/null)")
+    CPPCRASH=${CPPCRASH:-0}
+    SING6=${SING6:-0}
+    if [ -n "$ABORT_LINE" ]; then
+      echo "!! 检测到 exit() 被 appspawn 拦截 → SIGABRT："
+      echo "   $ABORT_LINE"
+      echo "   含义：进程里有人调了 exit()/abort()，而 appspawn 只允许 _exit，于是 abort。"
+      echo "   这不是 Java/ArkTS 异常，也不会有 host-failed.json（绕过 JS 层）。"
+    fi
+    [ "${CPPCRASH:-0}" -gt 0 ] && echo "!! CppCrash 事件 $CPPCRASH 条（见下方 faultlog 条目里的堆栈）"
+    [ "${SING6:-0}" -gt 0 ] && echo "!! exit with signal:6（SIGABRT）$SING6 次"
+    [ -z "$ABORT_LINE" ] && [ "${CPPCRASH:-0}" -eq 0 ] && [ "${SING6:-0}" -eq 0 ] \
+      && echo "（未发现 abort/crash 迹象；若进程消失请对照下面的 exit code）"
     echo
     echo "## 1) 进程退出 / 被杀（exit code 是判据：0=正常退出，非 0=异常）"
     grep -iE 'appspawn.*(com\.lyldeer\.motrix|motrix).*(exit with code|signal)' "$OUT/hilog-full.txt" 2>/dev/null | tail -20 \
