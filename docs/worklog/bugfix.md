@@ -429,3 +429,75 @@ r71（`2.4.5.71` / `240500071`），待真机验证：
 3. **B1a 由 bug 修复对话做**。三项纯逻辑/零接线/可单测，与我这条线性质一致；
    上游对话接下来要做冲突合并（`server/index.ts`、`aria2-process-manager.ts`），
    不该被纯逻辑项打断。
+
+---
+
+## 2026-12-23 · r74：托盘图标颜色鸿蒙适配（外观弹窗缺「托盘图标」设置项）
+
+**维护者反馈**：设置卡片「外观」写着「主题、语言、托盘图标」，点进去却没有托盘图标设置项，
+问是不是以前屏蔽了。
+
+### 结论：不是移植屏蔽，是上游按平台渲染
+
+- 卡片文案来自上游 `settings.cards.appearance.desc`（zh-CN 是「主题、语言、托盘图标」）。
+- 弹窗里 `trayIconColor` 行是 `{isLinux && ...}`，`isLinux = transport.platform === 'linux'`；
+  鸿蒙壳用 `HttpWsTransport`，`platform` **恒为 `'web'`**，所以 mac/win/linux 分支全不进。
+- `trayIconColor` 在上游只被 Electron 主进程 `tray.ts` 消费，我们的托盘是 ArkTS `SystemTray.ets`
+  （r54 固定白/黑 SVG 自动适配），即使显示出来也是空转。
+- 两个文件 git 历史只有首个快照提交 `68456b6`，没有后续移植补丁；也不在 `UPSTREAM-PATCHES`。
+
+### 适配方案（r74）
+
+HarmonyOS `statusBarManager.StatusBarIcon` 只有 `white`（深色背景）/`black`（浅色背景）两张图，
+**没有直接设颜色的接口**。用同一张单色图填两个字段来强制颜色：
+
+| 设置值 | white 字段 | black 字段 | 效果 |
+|---|---|---|---|
+| `auto`（跟随系统） | 白图 | 黑图 | 系统自动挑（原 r54 行为） |
+| `light`（浅色图标/深色面板） | 白图 | 白图 | 强制始终浅色 |
+| `dark`（深色图标/浅色面板） | 黑图 | 黑图 | 强制始终深色 |
+
+三层改动：
+
+1. **渲染层** `appearance-dialog.tsx`：`isHarmonyShell()` 为真时显示「系统托盘」分组 +
+   「托盘图标颜色」下拉；鸿蒙上 auto 文案改用 `themeAuto`（「跟随系统」——实际跟随系统面板，
+   不是应用主题）；桌面平台逻辑不变。
+2. **宿主** `scripts/host/main.mjs`：按 mtime 缓存读 `<dataDir>/settings.json` 的
+   `app.trayIconColor`，写进每秒的 `tray-state.json`（字段 `trayIconColor`）。
+3. **ArkTS** `TrayBridge.ets` 增 `TraySnapshot.trayIconColor`；`SystemTray.ets` 冷启动先读快照
+   颜色建图标，之后每秒轮询、**只在值变化且图标已挂上时**调
+   `statusBarManager.updateStatusBarIcon()`（系统有限频 1010710003），`remove()` 停轮询。
+
+### 验证
+
+- 前端 `appearance-dialog.test.tsx` **32/32 通过**（新增鸿蒙壳用例：`platform='web'` +
+  `__MOTRIX_PLATFORM__` ⇒ 出现下拉、标题 `System tray`、auto 文案 `System`，保存发 `trayIconColor`）。
+- 新门禁 `scripts/check-tray-icon-color.mjs` **30 项通过**（静态 + 宿主 `readTrayIconColor()` 真函数行为；做了负向验证：删掉
+  `updateStatusBarIcon` 调用后必红）。
+- 宿主 `readTrayIconColor()` 行为已并入该门禁（6 个用例：缺文件→auto、light、dark（mtime 变化）、
+  非法值 `white`→auto、再变回 light、settings.json 消失沿用上次缓存）。
+- 既有门禁全部通过：`check-tray-behaviors` 6、`check-tray-chart-colors`、`check-stale-stop-cleanup` 4、
+  `check-gather-logs` 33、`test-theme-injection` 2。
+- 重新构建 renderer-web（`app-root-D2ORoYxP.js` / `index-DItG5i8r.js`）后重出 HAP；HAP 语义核验：
+  renderer 含 `themeAuto`/`systemTray` 分支、`main.mjs` 含 `readTrayIconColor`、
+  `modules.abc` 含 `trayIconColor`/`updateStatusBarIcon`；`verify-hap` 全绿。
+- 产物：`Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.74-debug-signed-r74.hap`
+  · 196,567,087 B · MD5 `e5d55c284a2d585f9498725b34ac57a0`。
+
+### 构建踩坑（下次注意）
+
+- 只改 vendor 源码不够：`build-hap.sh` 直接拷 `vendor/motrix/dist`（gitignore），必须先重建
+  renderer-web（`node --require scripts/fakeplat.cjs node_modules/vite/bin/vite.js build
+  --config vite.renderer.web.config.ts`），否则 HAP 里还是旧渲染层（第一次构建就踩到：hash 没变）。
+- 第二次构建前 `build/`（含 `build/bin`、`build/native`）整个不见了（原因未确认），
+  从 `entry/libs/arm64-v8a/` 恢复 aria2c/ffmpeg/finalize-fs、用本地 node-headers 重编
+  better-sqlite3 后才成功。
+
+### 待真机验证
+
+按 [testplans/r74.md](../testplans/r74.md)：① 外观里看到「系统托盘」+「托盘图标颜色」；
+② 浅色/深色切换 1–2 秒生效（变白/变黑）；③ 跟随系统恢复自动；④ 冷启动保留；
+⑤ 托盘/面板/关窗收托盘/Dock 回归；⑥ 普通浏览器打开 Web UI 不显示该行。
+
+**未验证点**：`updateStatusBarIcon` 是否接受把同一个 PixelMap 填进 `white`/`black` 两个字段来强制颜色；
+若某个系统版本不接受/仍自动挑图，改为分别创建两份 PixelMap（日志里会有 `updateStatusBarIcon failed` 或仍不变色）。

@@ -3,6 +3,30 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r74 · 托盘图标颜色（鸿蒙适配）（2026-12-23）
+
+> 维护者反馈：设置 → 外观 的卡片写着「主题、语言、托盘图标」，但点进去看不到托盘图标设置项。
+> 排查结论：**不是移植时屏蔽的**——上游只在 `transport.platform === 'linux'` 时渲染
+> `trayIconColor`，而鸿蒙壳的 `transport.platform` 恒为 `'web'`。
+
+- **渲染层**（`appearance-dialog.tsx`）：`isHarmonyShell()` 为真时显示「系统托盘」分组 +
+  「托盘图标颜色」下拉（`isLinux` 的行为保持不变）；auto 选项在鸿蒙上改用 `themeAuto` 文案
+  （「跟随系统」——鸿蒙的 auto 由系统状态栏按面板明暗挑图标，不是跟随应用主题）。
+- **宿主**（`scripts/host/main.mjs`）：按 mtime 缓存读 `settings.json` 的 `app.trayIconColor`，
+  随每秒的 `tray-state.json` 快照写给端侧（`trayIconColor` 字段）。
+- **ArkTS**（`SystemTray.ets` / `TrayBridge.ets`）：`TraySnapshot` 新增 `trayIconColor`；
+  启动时按快照里的颜色建图标，每秒轮询，**值变化才**调
+  `statusBarManager.updateStatusBarIcon()`（系统对调用频率有限制：1010710003）。
+  鸿蒙 `StatusBarIcon` 只有 `white`（深色面板）/`black`（浅色面板）两张图，没有直接设颜色的
+  接口：`light` 时把白色单色图填进 white/black 两个字段，`dark` 时都填黑色图，`auto` 保持
+  白/黑各一张由系统自动挑。`remove()` 停止轮询。
+- **门禁**：新增 `scripts/check-tray-icon-color.mjs`（30 项：静态 + 宿主真函数行为，含负向验证）；
+  前端 `appearance-dialog.test.tsx` 32/32 通过（新增鸿蒙壳用例）。
+- 验证：r74 HAP 自检全绿（renderer 重新构建 → `app-root-D2ORoYxP.js`；`modules.abc` 含
+  `trayIconColor` / `updateStatusBarIcon`）。
+- 版本 `2.4.5.74` / `240500074`；产物 MD5 `e5d55c284a2d585f9498725b34ac57a0`。
+- 真机验收清单：[testplans/r74.md](testplans/r74.md)
+
 ## r73 · 上游 v2.5.2 跟进主体完成（B1a/B1b/B2a/B2b）（2026-12-07）
 
 > 本轮把上游 v2.5.2 的**主体修复**全部合入。分工：上游对话实施，bug 对话独立查验。
