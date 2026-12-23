@@ -561,3 +561,93 @@ HarmonyOS `statusBarManager.StatusBarIcon` 只有 `white`（深色背景）/`bla
 - 彩色图在 24vp 状态栏的观感（直接用的上游 512×512 PNG；若偏大或报 1010710001 就缩小）。
 - `updateStatusBarIcon` 用同一 PixelMap 填 white/black 是否被系统接受（Clash 自定义图路径这样做，
   预期没问题；不行就改成读两次分别建 PixelMap）。
+
+---
+
+## 2026-12-23 · r76：托盘颜色语义对齐上游 + 新增鸿蒙「左键单击托盘图标」设置
+
+**维护者要求**：① 核对托盘图标颜色模式是否与上游一致，不一致就改；② 上游没有托盘左键
+单击设置项的话就自己做一个（左键打开面板 / 直接打开软件），放在外观弹窗系统托盘下面，
+可参考 Clash 和 MCP。
+
+### 一、颜色模式核对：r76 前并不一致
+
+上游 `vendor/motrix/src/main/platform/native-theme-sync.ts` 把 `app.theme` 写进
+`nativeTheme.themeSource`，`tray-icon.ts` 的 Linux provider 在 `auto` 时读
+`nativeTheme.shouldUseDarkColors` ⇒ **auto 跟随应用主题**（深色主题 → 白图，浅色主题 → 黑图）。
+文案是 `trayIconColorAuto`（「跟随应用主题」）。`light`=浅色图标（深色面板）、`dark`=深色图标
+（浅色面板）与我们 r74 的 white/black 填槽一致。
+
+我们 r74/re75 的 `auto` 做成了"系统按面板/壁纸明暗自动挑"（white+black 各一张），文案用
+`themeAuto`「跟随系统」——与原意不同。r76 对齐：
+
+- 宿主 `scripts/host/main.mjs`：原 `readTrayIconColor()` 重构为 `readTraySettings()`，
+  按 mtime 缓存读 `app.trayIconColor` / `app.theme` / `app.trayClickAction` 三个字段，
+  随 `tray-state.json` 每秒下发（字段 `trayIconColor`、`appTheme`、`trayClickAction`）。
+- `TrayBridge.TraySnapshot` 加 `appTheme?: string`（及 `trayClickAction`）。
+- `SystemTray.resolveIconColor(snapshot)`：非 auto 直接返回（含 colorful）；auto 时
+  `appTheme=dark → ICON_COLOR_LIGHT`（白图强制）、`light → ICON_COLOR_DARK`（黑图强制）、
+  `system → 读 AppStorage 'motrix.systemColorMode'`（dark→白图，否则黑图）。
+  与上游 `nativeTheme.shouldUseDarkColors` 等价（app.theme=system 时它也是跟系统）。
+- 渲染层 auto 文案恢复 `trayIconColorAuto`，删掉 isHarmony 的 themeAuto 条件。
+- `colorful`（r75）保留为鸿蒙扩展第 4 项（上游没有，上游 Windows 是默认彩色无开关）。
+
+### 二、上游没有托盘左键单击设置 ⇒ 自建（鸿蒙专属）
+
+核对上游：只有 `tray.ts` 的 `tray.on('click')`——非 macOS `toggleMainWindow()`，macOS
+`popUpContextMenu()`；`docs/release-notes/2.0.0-beta.23.zh-CN.md` 也写"Linux 单击托盘现在会切换
+主窗口"。**没有设置项**。
+
+新增 `app.trayClickAction`：`panel`（默认，打开托盘面板，保持 r32 起行为）| `window`（直接
+打开 Motrix 主窗口）。
+
+- schema：新文件 `vendor/motrix/src/shared/schemas/tray-click-action.ts`（zod enum + 默认
+  panel），接进 `app-settings.ts`、`types/settings.ts`（`MotrixAppSettings.trayClickAction`）、
+  `appearanceFormSchema`、`AppearanceFields`/DEFAULTS/hydrate。
+- 渲染层 `appearance-dialog.tsx`：在「系统托盘」分组内、trayIconColor 行下面加
+  `{isHarmony && <FormField name="trayClickAction">}`（下拉：打开托盘面板 / 直接打开 Motrix），
+  只有鸿蒙壳显示。26 个语言文件补 `trayClickAction*` 4 个键。
+- 机制（MCP `@hms.pcService.statusBarManager.d.ts` `QuickOperation.abilityName` 文档：
+  "If an empty string is passed, the click service can be processed by listening for the
+  statusBarIconClick events"），与 Clash `TrayIcon.ets` 的 `tray_event=tray_menu|main_window`
+  同一做法：
+  - `SystemTray.buildQuickOperation()`：window 模式 `abilityName:''` + `height:1`；
+    panel 模式 `abilityName:'TrayStatusBarAbility'` + `PANEL_HEIGHT`；
+  - `add()` 从快照读 `trayClickAction` 决定 quickOperation（冷启动首次即生效）；
+  - `registerListeners(handleMenuCode, handleIconClick = null)`：`statusBarIconClick` 在
+    window 模式调 `handleIconClick()`（panel 模式仍只记日志，面板由系统弹）；
+  - EntryAbility 传 `() => this.onTrayIconClick()` → `restoreMainWindow()`；
+  - 运行期切换：`refreshIconColor()` 每秒比对快照，发现 clickAction 变化调
+    `reapplyForClickAction()`：`removeFromStatusBar` → `added=false` → `bgHeld=false`（重挂后台
+    Ability）→ `add()` 重挂；`quickOperation` 不能原地更新（Clash 结论）。重挂失败
+    `refreshIconColor` 里 `!added` 分支下一秒自动再试；不调 `remove()`（避免 unregisterListeners）。
+  - icon 颜色自动解析也会跟着 `appTheme`/系统深浅变化（appTheme=system 时）。
+
+### 三、验证
+
+- 前端测试：`appearance-dialog.test.tsx`(33) / `app-settings.test.ts`(27) /
+  `settings-form-schemas.test.ts`(54) / `tray-icon.test.ts`(17) = **131 passed**
+  （新增：鸿蒙壳「左键单击托盘图标」下拉 + 保存 `trayClickAction:'window'`；桌面不显示该行；
+  auto 文案断言改为 `Follow app theme`；schema 默认/非法值）。
+- `check:i18n`：26 locales / 2846 keys passed。
+- 门禁：`scripts/check-tray-icon-color.mjs` 重写为 r74–r76 版 **43 项**（auto 按 appTheme 解析、
+  readTraySettings 真函数 6 组行为）；新增 `scripts/check-tray-click-action.mjs` **29 项**；
+  check-tray-behaviors 6、check-tray-chart-colors、check-stale-stop-cleanup 4、check-gather-logs 33、
+  test-theme-injection 2 全绿。
+- 重建 dist：renderer + server + worker 三段（shared schema 改了，server 必须重建）；
+  renderer 产物 `app-root-0zKkLs65.js`。
+- r76 HAP 语义核验：renderer 含 `trayClickActionPanel`、`trayIconColorAuto` 且无 themeAuto 条件；
+  server 含 `trayClickAction`；`modules.abc` 含 `trayClickAction` / `buildQuickOperation` /
+  `onTrayIconClick` / `reapplyForClickAction` / `motrix.systemColorMode`；`main.mjs` 含
+  `readTraySettings()` 与 `...readTraySettings()` 展开。`verify-hap` 全绿。
+- 产物：`Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.76-debug-signed-r76.hap`
+  · 196,690,970 B · MD5 `74a6f43b556a3e5eb784a3b945fe7a86`。
+- 真机验收：[testplans/r76.md](../testplans/r76.md)。
+
+### 待真机确认
+
+- `quickOperation.abilityName=''` 在本机 API 26 是否确实触发 `statusBarIconClick`（文档 12+，
+  Clash 同款做法）。
+- `removeFromStatusBar`+`addToStatusBar` 重挂后原有 `statusBarIconClick`/`rightMenuClick`
+  监听是否继续有效（Clash 重装后会重新注册监听；我们保留监听。若失效下一步补 re-register）。
+- 重挂瞬间可能闪一下图标（1s 轮询内完成）。

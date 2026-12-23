@@ -3,6 +3,65 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r76 · 托盘图标颜色对齐上游 + 鸿蒙专属「左键单击托盘图标」设置（2026-12-23）
+
+> 维护者指出两点：① r74/r75 的托盘图标颜色模式要和上游一致；② 上游若没有托盘左键单击
+> 设置项，就自己做一个（打开托盘面板 / 直接打开软件），放在外观弹窗「系统托盘」下面。
+
+### 一、托盘图标颜色对齐上游
+
+**上游语义**（`src/main/platform/tray-icon.ts` 的 Linux provider + `native-theme-sync.ts`）：
+`auto` = 跟随**应用主题**（`nativeTheme.themeSource = app.theme`；`shouldUseDarkColors`
+→ 深色主题用浅色（白）图标、浅色主题用深色（黑）图标）；`light` = 浅色图标（深色面板）；
+`dark` = 深色图标（浅色面板）；文案 `trayIconColorAuto` 是「跟随应用主题」。
+
+r74/r75 的偏差：`auto` 做成了「交给系统按面板/壁纸明暗自动挑」（文案也改成 `themeAuto`
+「跟随系统」）——与上游不一致。r76 改回上游语义：
+
+- 宿主把 `app.theme`（system/light/dark）作为 `appTheme` 随 `tray-state.json` 下发；
+- ArkTS `SystemTray.resolveIconColor()`：`auto` 时 `appTheme=dark → 浅色(白)图标`、
+  `light → 深色(黑)图标`、`system → 按系统深浅色`（`AppStorage 'motrix.systemColorMode'`，
+  由 EntryAbility 维护）；`light/dark` 仍把同一张单色图填 white/black 两槽；
+- 渲染层 `auto` 文案恢复上游 `trayIconColorAuto`（「跟随应用主题」），去掉 r74 的
+  `isHarmony ? themeAuto : ...` 条件；`colorful`（r75 鸿蒙扩展）保留为第 4 项。
+
+### 二、新增（鸿蒙专属）：托盘左键单击行为
+
+**核对上游**：没有这个设置——`src/main/platform/tray.ts` 里 `tray.on('click')` 按平台写死
+（非 macOS 左键 `toggleMainWindow()`；macOS 左键弹菜单），beta.23 发布说明也写明
+「Linux 单击托盘现在会切换主窗口」。所以按维护者要求自己做：
+
+- 新设置 `app.trayClickAction`：`panel`（默认，打开托盘面板）/ `window`（直接打开 Motrix）；
+  新增 `shared/schemas/tray-click-action.ts`，并接入 `app-settings` / `MotrixAppSettings` /
+  `appearanceFormSchema` / `AppearanceFields` / 26 个语言文件。
+- 外观弹窗「系统托盘」分组内、托盘图标颜色下面新增「左键单击托盘图标」下拉（仅鸿蒙壳显示）。
+- **实现**（官方 `QuickOperation.abilityName` 文档：传空串 ⇒ 点击交给 `statusBarIconClick` 事件）：
+  - `panel`：`quickOperation.abilityName = 'TrayStatusBarAbility'` + `height=PANEL_HEIGHT`（原行为）；
+  - `window`：`abilityName = ''` + `height=1`，`on('statusBarIconClick')` 回调 → EntryAbility
+    `onTrayIconClick()` → `restoreMainWindow()`；
+  - 运行期切换：`quickOperation` 不能原地更新（Clash 鸿蒙版结论）⇒ 每秒轮询快照发现
+    `trayClickAction` 变化后 `removeFromStatusBar` + `add()` 重挂（重置 `bgHeld` 以重新挂靠
+    后台 Ability），失败下一 tick 自动重试。
+- 宿主 `readTraySettings()`（原 `readTrayIconColor`，mtime 缓存）一次读
+  `trayIconColor` / `app.theme` / `trayClickAction` 下发。
+
+### 三、验证
+
+- 前端测试：`appearance-dialog` / `app-settings` / `settings-form-schemas` / `tray-icon`
+  **4 文件 131 passed**（新增：鸿蒙壳左键单击下拉、保存 `window`；桌面端不出现该行；
+  `auto` 文案断言 `Follow app theme`；schema 默认/非法值）。
+- `check:i18n` 26 locales / 2846 keys passed。
+- 门禁：`check-tray-icon-color.mjs` 重写并扩到 **43 项**（含 `auto` 按 `appTheme` 解析、
+  `readTraySettings()` 真函数行为 6 组）；新增 `scripts/check-tray-click-action.mjs` **29 项**；
+  其余既有门禁全绿。
+- 重建 renderer + server + worker 三段 dist（shared schema 改了，server 必须重建）。
+- r76 HAP 语义核验：renderer 含 `trayClickActionPanel` 与 `trayIconColorAuto` 且无 themeAuto
+  条件分支；server 含 `trayClickAction`；`modules.abc` 含 `trayClickAction` /
+  `buildQuickOperation` / `onTrayIconClick` / `reapplyForClickAction` / `motrix.systemColorMode`；
+  `main.mjs` 含 `readTraySettings()`。
+- 版本 `2.4.5.76` / `240500076`；产物 MD5 `74a6f43b556a3e5eb784a3b945fe7a86`。
+- 真机验收：[testplans/r76.md](testplans/r76.md)
+
 ## r75 · 托盘图标颜色：增加「彩色图标」（鸿蒙）（2026-12-23）
 
 > r74 补上了鸿蒙缺失的「托盘图标颜色」设置，但只做了 auto/light/dark 单色自适应，
