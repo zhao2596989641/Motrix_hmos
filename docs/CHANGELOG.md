@@ -3,6 +3,69 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r77 · 修复托盘左键单击切换失效（removeFromStatusBar 需要前台窗口）（2026-12-23）
+
+> 维护者实测 r76 两种情况都错：① 冷启动没开过面板 → 设「直接打开软件」正常 → 再切回
+> 「打开面板」后点击没反应；② 冷启动开过面板 → 切「直接打开软件」后点击仍弹面板。
+
+### 根因（日志实证）
+
+`This PC-1798002674-hilog.txt`（主窗口）+ 3 份 `statusBarView` 日志：
+
+```
+13:10:42.992 MOTRIX-TRAY  tray click action changed -> window; re-adding icon
+13:10:42.996 MOTRIX-TRAY  tray icon added color=dark / tray re-added ... window -> true
+13:10:44.640 MOTRIX-TRAY  tray icon clicked -> open main window        ← 这次成功
+13:10:48.842 MOTRIX-ABILITY close -> hide ability to tray             ← 窗口收进托盘
+13:10:49.003 MOTRIX-TRAY  tray click action changed -> panel; re-adding icon
+13:10:49.020 JsStatusbarManager E sendMessageRequest failed, code: 1010710004,
+                           message: The icon cannot be deleted when no window is in the foreground
+13:10:49.025 MOTRIX-TRAY  tray icon added color=dark / tray re-added ... panel -> true（假成功）
+13:10:50.761 起           tray icon clicked (panel handled by system)  × N，面板从未弹出
+```
+
+- **`removeFromStatusBar` 在没有前台窗口时被系统拒绝：错误码 `1010710004`「The icon cannot be
+  deleted when no window is in the foreground」**（官方 d.ts 注释也写明）。主窗口收进托盘之后，
+  删除旧状态栏图标失败。
+- r76 的 `reapplyForClickAction` **先**把本地 `this.clickAction` 改成新值，**不管 remove 成败都继续
+  `add()`**。remove 失败 ⇒ 系统里仍是旧 quickOperation（window / abilityName=''）；而重复 `add`
+  按文档「Repeated adding is invalid」被忽略（日志里我们的 `tray icon added` 仍照打，看不出失败）。
+  ⇒ 本地以为已经是 panel，系统实际仍是 window：点击只走 `statusBarIconClick`，r76 的 onIcon 看
+  本地 `clickAction=panel` 就只记日志不弹面板 ⇒ **点了没反应**（情况①）。
+  情况②反过来：系统里仍是 panel（旧 quickOperation），本地以为是 window ⇒ 点击仍弹面板。
+- 顺带：每次 `add()` 后 `holdBackgroundAbility` 报 `16000068 The ability is already running.`
+  （重挂后再去 startAbility 撞上已在运行的后台 Ability）——无害但每轮刷 W 日志。
+
+### 修法（r77，全部在 ArkTS 侧；schema/renderer/宿主未改）
+
+1. **`clickAction` 只代表"系统里实际注册的 quickOperation"**：`reapplyForClickAction` 先
+   `removeFromStatusBar`，**成功后才**更新 `clickAction` 并重新 `add()`；失败（含 1010710004）直接
+   return，不改本地状态、不 add（图标仍是旧模式，点击按旧模式工作，不会再"什么都没反应"）。
+2. **有前台窗口才重挂**：`SystemTray.appForeground`（默认 true）；`refreshIconColor()` 轮询发现
+   `trayClickAction` 变化时只有前台才调 `reapplyForClickAction`，否则只记下"待应用"，图标颜色
+   刷新不受影响。`EntryAbility` 在 `onForeground/onBackground`、`restoreMainWindow` 显示成功、
+   `hideMainWindowToTray` 隐藏后都调 `tray.setAppForeground()`；回到前台时
+   `tryApplyPendingClickAction()` 立刻补做重挂。
+3. **兜底自愈**：`TrayPanel` 每次 refresh 读快照，若 `trayClickAction === 'window'`（设置已改成
+   直接打开、但系统还按旧 panel 弹了面板）→ `publishOpen()` + `dismissPanel()`，立刻收起面板并
+   打开主窗口；随后主窗口回前台，第 1 条的重挂把 quickOperation 换掉。
+   （window→panel 方向：点击按旧 window 模式唤回主窗口，回前台后 pending 立刻应用成 panel。）
+4. `holdBackgroundAbility` 的 `16000068 already running` 视为已挂靠（`bgHeld = true`），不再刷 warn。
+5. 失败日志带上错误码并写明 `retry when foreground`，下次一眼能看出是不是 1010710004。
+
+### 验证
+
+- 门禁 `scripts/check-tray-click-action.mjs` 扩到 **40 项**（新增 r77 的 12 项：appForeground 门控、
+  remove 失败保持旧状态、remove 成功才改 clickAction、tryApplyPendingClickAction、EntryAbility
+  四个通知点、16000068 容忍、TrayPanel 自愈）。
+- 其余门禁（check-tray-icon-color 43、behaviors 6、chart-colors、stale-stop 4、gather-logs 33、
+  theme-injection 2）全绿；web 测试未改（本轮无 schema/渲染层改动）。
+- r77 HAP 语义核验：`ets/modules.abc` 含 `appForeground` / `setAppForeground` /
+  `tryApplyPendingClickAction` / `retry when foreground` / `background ability already running` /
+  `selfClosingForWindow` / `self-close for window mode failed`；`verify-hap` 全绿。
+- 版本 `2.4.5.77` / `240500077`；产物 MD5 `f85c0596fe15f9dc9a5508557c43685a`。
+- 真机验收：[testplans/r77.md](testplans/r77.md)
+
 ## r76 · 托盘图标颜色对齐上游 + 鸿蒙专属「左键单击托盘图标」设置（2026-12-23）
 
 > 维护者指出两点：① r74/r75 的托盘图标颜色模式要和上游一致；② 上游若没有托盘左键单击

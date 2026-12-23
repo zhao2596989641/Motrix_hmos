@@ -651,3 +651,68 @@ HarmonyOS `statusBarManager.StatusBarIcon` 只有 `white`（深色背景）/`bla
 - `removeFromStatusBar`+`addToStatusBar` 重挂后原有 `statusBarIconClick`/`rightMenuClick`
   监听是否继续有效（Clash 重装后会重新注册监听；我们保留监听。若失效下一步补 re-register）。
 - 重挂瞬间可能闪一下图标（1s 轮询内完成）。
+
+---
+
+## 2026-12-23 · r77：修 r76 的托盘左键切换 bug（1010710004：无前台窗口不能删状态栏图标）
+
+**维护者复现（r76）**：
+1. 冷启动没开过面板 → 设「打开软件」正常 → 再切回「打开面板」→ 点击**没反应**；
+2. 冷启动开过面板 → 切「打开软件」→ 点击**仍弹面板**。
+
+**日志**（`/storage/Users/currentUser/Documents/codes/Motrix/logs/`：
+`This PC-1798002674-hilog.txt` 主窗口 + 3 个 `statusBarView` 托盘面板日志）：
+
+```
+13:10:42.992 MOTRIX-TRAY  tray click action changed -> window; re-adding icon
+13:10:44.640 MOTRIX-TRAY  tray icon clicked -> open main window          ← 工作
+13:10:48.842 MOTRIX-ABILITY close -> hide ability to tray                ← 窗口隐藏
+13:10:49.003 MOTRIX-TRAY  tray click action changed -> panel; re-adding icon
+13:10:49.020 JsStatusbarManager E sendMessageRequest failed, code: 1010710004,
+                           message: The icon cannot be deleted when no window is in the foreground
+13:10:49.018 MOTRIX-TRAY  tray icon added color=dark / re-added panel -> true（其实没换成）
+13:10:50.761+             tray icon clicked (panel handled by system) × N，面板不弹
+```
+
+**根因**：`removeFromStatusBar` 在没有前台窗口时报 **1010710004**
+（d.ts：`The icon cannot be deleted when no window is in the foreground`）。
+保存设置后 1–2 秒轮询才检测到变化，用户此时已把窗口收进托盘 ⇒ remove 被拒。r76 没判断失败：
+先把 `this.clickAction` 改成新值、照旧 `add()`（重复 add 被系统忽略 "Repeated adding is invalid"，
+我们的日志却照打成功）⇒ 本地状态与系统 quickOperation 错位：
+① 本地 panel / 系统 window ⇒ 点击走 `statusBarIconClick`，本地按 panel 只记日志 ⇒ 没反应；
+② 本地 window / 系统 panel ⇒ 点击仍弹面板。
+
+**r77 修法（只动 ArkTS，schema/renderer/host 不变）**：
+
+1. `SystemTray.reapplyForClickAction()`：先 `removeFromStatusBar`，**成功后才** `this.clickAction = action`
+   并 `add()`；catch 里 `iconColorUpdating=false` 直接 return，不改 clickAction、不 add ⇒ 本地永远
+   等于系统真实状态（图标保持旧模式，点击按旧模式工作，不会"没反应"）。
+2. `appForeground` 门控：`refreshIconColor()` 发现 `trayClickAction` 变化时只有
+   `this.appForeground` 才尝试重挂，否则留待；`EntryAbility` 在 `onForeground` / `onBackground` /
+   `restoreMainWindow` 成功（showWindow 与 fallback restore 两处）/ `hideMainWindowToTray` 成功
+   （hideAbility 与 fallback minimize 两处）调 `tray.setAppForeground()`；回前台时
+   `tryApplyPendingClickAction()` 立刻补做。
+3. 兜底自愈：`TrayPanel.refresh()` 读到快照 `trayClickAction === 'window'` 时（系统仍按旧 panel
+   quickOperation 弹了面板）→ `publishOpen()` + `dismissPanel()`，一次（`selfClosingForWindow` 防重）。
+   window→panel 方向没有面板可自愈：点击按旧 window 唤回主窗 → 回前台 → pending 立刻应用成 panel。
+4. `holdBackgroundAbility`：`16000068 The ability is already running` 视为已挂靠，`bgHeld = true`
+   （重挂后再 startAbility 必然撞上），不再每轮 W 日志。
+5. 失败日志：`removeFromStatusBar for click action failed: %{public}d %{public}s; keep old mode, retry when foreground`。
+
+**验证**：
+- 门禁 `scripts/check-tray-click-action.mjs` 扩到 **40 项**（r77 12 项：appForeground 门控、remove
+  失败保持旧状态、成功才改 clickAction、tryApplyPendingClickAction、EntryAbility 四个通知点、
+  16000068 容忍、TrayPanel 自愈）。其余门禁全绿（icon-color 43 / behaviors 6 / chart-colors /
+  stale-stop 4 / gather-logs 33 / theme-injection 2）。
+- r77 HAP 语义核验：modules.abc 含 `appForeground` / `setAppForeground` /
+  `tryApplyPendingClickAction` / `retry when foreground` / `background ability already running` /
+  `selfClosingForWindow` / `self-close for window mode failed`。`verify-hap` 全绿。
+- 产物：`Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.77-debug-signed-r77.hap`
+  · 196,694,758 B · MD5 `f85c0596fe15f9dc9a5508557c43685a`。
+- 真机验收：[testplans/r77.md](../testplans/r77.md)。
+
+**其他观察（未动）**：
+- 系统 `JsStatusbarManager` 每次 `addToStatusBar` 都打 `The size of the pixelmap exceeds the limit.`
+  与 `getCurrentInstanceKey ... Multi-instance is not supported`（r76 冷启动首次 add 也有），但图标
+  显示/点击正常、r54 以来一直如此；与本次 bug 无因果，先记录。
+- `statusBarView` 扩展日志只有 `tray panel extension onCreate/onDestroy`（各 1 行），没有错误。
