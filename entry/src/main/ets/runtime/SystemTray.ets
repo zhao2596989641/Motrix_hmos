@@ -82,8 +82,20 @@ export class SystemTray {
   private iconColorTimer: number = -1;
   private appliedIconColor: string = ICON_COLOR_AUTO;
   private iconColorUpdating: boolean = false;
-  /** r76：当前生效的左键单击行为（panel / window） */
+  /**
+   * r76：**当前已注册到系统**的左键单击行为（panel / window）；r77：它只表示
+   * 系统里 quickOperation 的真实状态，设置里想要的值可能更早变化但还没能应用。
+   */
   private clickAction: string = TRAY_CLICK_PANEL;
+  /**
+   * r77：应用是否有前台窗口。
+   *
+   * 系统 `removeFromStatusBar` 在没有前台窗口时会报 1010710004
+   * （"The icon cannot be deleted when no window is in the foreground"），
+   * 于是"删旧图标→按新 quickOperation 重挂"只在有前台窗口时才可能成功；
+   * 主窗口收进托盘时改设置只能先记下，等回到前台再应用。
+   */
+  private appForeground: boolean = true;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -323,6 +335,13 @@ export class SystemTray {
         this.bgHeld = true;
         hilog.info(DOMAIN, TAG, 'background ability attached to status bar');
       }).catch((error: BusinessError) => {
+        // 16000068 = ability already running（重挂图标后再挂靠会撞上，HarmonyOS 不允许重复 start）
+        // 既然已在运行，挂靠关系仍在 ⇒ 当作已挂上，不再每轮刷 warn。
+        if (error.code === 16000068) {
+          this.bgHeld = true;
+          hilog.info(DOMAIN, TAG, 'background ability already running; keep attachment');
+          return;
+        }
         hilog.warn(DOMAIN, TAG, 'hold background ability failed: %{public}d %{public}s',
           error.code, error.message);
       });
@@ -431,9 +450,14 @@ export class SystemTray {
     }
     const nextAction = SystemTray.normalizeClickAction(snapshot.trayClickAction);
     if (nextAction !== this.clickAction) {
-      // quickOperation 不能原地更新（Clash 鸿蒙版实机结论）⇒ 摘掉图标按新模式重挂
-      this.reapplyForClickAction(nextAction);
-      return;
+      // quickOperation 不能原地更新（Clash 鸿蒙版实机结论）⇒ 摘掉图标按新模式重挂。
+      // r77：但 removeFromStatusBar 在"没有前台窗口"时会报 1010710004 ⇒ 隐藏到托盘期间
+      // 只记下待应用；等回到前台（onForeground / restoreMainWindow / statusBarIconClick
+      // 唤回窗口）再由 tryApplyPendingClickAction() 应用。图标颜色仍可继续刷新。
+      if (this.appForeground) {
+        this.reapplyForClickAction(nextAction);
+        return;
+      }
     }
     const next = this.resolveIconColor(snapshot);
     if (next === this.appliedIconColor) {
@@ -458,15 +482,22 @@ export class SystemTray {
       return;
     }
     this.iconColorUpdating = true;
-    this.clickAction = action;
     hilog.info(DOMAIN, TAG, 'tray click action changed -> %{public}s; re-adding icon', action);
     try {
       statusBarManager.removeFromStatusBar(this.context);
     } catch (error) {
+      // r77：1010710004 = 没有前台窗口时不允许删图标。此时图标还在（旧 quickOperation 有效），
+      // 绝不能继续 add（重复 add 无效），也不能把 clickAction 改成新值——否则本地以为已经是
+      // 新模式、系统还在旧模式，点击行为就彻底错位（r76 的 bug：panel 模式下点了没反应）。
       const err = error as BusinessError;
-      hilog.warn(DOMAIN, TAG, 'removeFromStatusBar for click action failed: %{public}d %{public}s',
+      this.iconColorUpdating = false;
+      hilog.warn(DOMAIN, TAG,
+        'removeFromStatusBar for click action failed: %{public}d %{public}s; keep old mode, retry when foreground',
         err.code, err.message);
+      return;
     }
+    // 只有 remove 成功后才认为系统里的 quickOperation 已换掉
+    this.clickAction = action;
     this.added = false;
     // 重新 add 后要再挂一次后台 Ability（Clash 的 applyTrayEvent 重装后也是这样做的）：
     // 摘掉图标可能同时断开"贴托盘"的挂靠；reset bgHeld 让 add() 里的 holdBackgroundAbility 真正执行
@@ -476,6 +507,32 @@ export class SystemTray {
         action, String(ok));
       this.iconColorUpdating = false;
     });
+  }
+
+  /**
+   * r77：应用回到前台时补做"切换左键单击行为"。
+   * EntryAbility 在 onForeground / restoreMainWindow 成功 / statusBarIconClick 唤回后调用。
+   */
+  setAppForeground(foreground: boolean): void {
+    this.appForeground = foreground;
+    if (foreground) {
+      this.tryApplyPendingClickAction();
+    }
+  }
+
+  /** 有待应用的左键单击行为且当前有前台窗口 → 立刻重挂图标 */
+  private tryApplyPendingClickAction(): void {
+    if (!this.added || this.iconColorUpdating) {
+      return;
+    }
+    const snapshot = readTraySnapshot(this.context.filesDir);
+    if (snapshot === null) {
+      return;
+    }
+    const desired = SystemTray.normalizeClickAction(snapshot.trayClickAction);
+    if (desired !== this.clickAction) {
+      this.reapplyForClickAction(desired);
+    }
   }
 
   /** 调系统接口换图标；失败不更新 appliedIconColor，下一 tick 还会重试 */

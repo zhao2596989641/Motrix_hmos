@@ -409,6 +409,10 @@ export default class EntryAbility extends UIAbility {
       win.showWindow().then(() => {
         this.hiddenToTray = false;
         this.diag('main window shown');
+        // r77：回到前台 ⇒ 补应用"隐藏期间改过的托盘左键单击行为"（见 SystemTray.appForeground）
+        if (this.tray !== null) {
+          this.tray.setAppForeground(true);
+        }
         // r68：隐藏期间如果系统切过深浅色，这里补刷一次原生外观
         this.reapplyWindowAppearance();
         win.restore().catch((error: BusinessError) => {
@@ -418,6 +422,9 @@ export default class EntryAbility extends UIAbility {
         this.diag(`showWindow failed, try restore: ${error.message}`);
         win.restore().then(() => {
           this.hiddenToTray = false;
+          if (this.tray !== null) {
+            this.tray.setAppForeground(true);
+          }
         }).catch((inner: BusinessError) => {
           this.diag(`restore failed: ${inner.message}`);
         });
@@ -464,6 +471,9 @@ export default class EntryAbility extends UIAbility {
     this.context.hideAbility().then(() => {
       this.hiddenToTray = true;
       this.diag('main window hidden; process + tray continue');
+      if (this.tray !== null) {
+        this.tray.setAppForeground(false);
+      }
     }).catch((error: BusinessError) => {
       this.diag(`hideAbility failed, fallback minimize: ${error.message}`);
       if (stage === null) {
@@ -473,6 +483,9 @@ export default class EntryAbility extends UIAbility {
         stage.getMainWindowSync().minimize().then(() => {
           this.hiddenToTray = true;
           this.diag('main window minimized (fallback)');
+          if (this.tray !== null) {
+            this.tray.setAppForeground(false);
+          }
         }).catch((inner: BusinessError) => {
           this.diag(`minimize failed: ${inner.message}`);
         });
@@ -658,6 +671,10 @@ export default class EntryAbility extends UIAbility {
     // 场景：收进托盘期间系统换了深浅色（onColorModeUpdated 会到，但窗口可能不刷），
     // 或者 setDecorButtonStyle 在隐藏态调用失败 —— 回到前台再补一次，成本可忽略。
     this.reapplyWindowAppearance();
+    // r77：补应用隐藏期间改过的托盘左键单击行为（removeFromStatusBar 需要前台窗口）
+    if (this.tray !== null) {
+      this.tray.setAppForeground(true);
+    }
   }
 
   /**
@@ -684,6 +701,10 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'onBackground');
+    // r77：后台时不做托盘图标重挂（系统 1010710004：无前台窗口不能删图标）
+    if (this.tray !== null) {
+      this.tray.setAppForeground(false);
+    }
   }
 
   /**

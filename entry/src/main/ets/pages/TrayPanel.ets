@@ -182,6 +182,8 @@ struct TrayPanel {
 
   private filesDir: string = '';
   private timer: number = -1;
+  /** r77：因设置切到「直接打开 Motrix」而自动收起面板（只触发一次） */
+  private selfClosingForWindow: boolean = false;
   // 折线图
   private chartSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private chartCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.chartSettings);
@@ -289,6 +291,22 @@ struct TrayPanel {
     const snapshot: TraySnapshot | null = readTraySnapshot(this.filesDir);
     if (snapshot === null) {
       this.fresh = false;
+      return;
+    }
+    // r77：如果设置里已经选了「直接打开 Motrix」（window），但系统还按旧 quickOperation
+    // 弹出了本面板（切换行为要删图标重挂，而 removeFromStatusBar 需要前台窗口，隐藏期间
+    // 做不了）——这里看到快照后立刻收起面板并请求打开主窗，别让用户觉得"还是弹面板"。
+    if (snapshot.trayClickAction === 'window') {
+      if (!this.selfClosingForWindow) {
+        this.selfClosingForWindow = true;
+        this.publishOpen();
+        try {
+          this.dismissPanel(getContext(this) as common.UIExtensionContext);
+        } catch (error) {
+          hilog.warn(DOMAIN, TAG, 'self-close for window mode failed: %{public}s',
+            (error as Error).message);
+        }
+      }
       return;
     }
     this.fresh = isSnapshotFresh(snapshot);
