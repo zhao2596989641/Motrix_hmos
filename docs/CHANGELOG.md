@@ -3,6 +3,30 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r78 · 托盘图标颜色模式恢复为 r75 的「跟随白黑彩」（2026-12-23）
+
+> 维护者：「r76 把 auto 改回上游的跟随应用主题 —— 还是改回之前的跟随白黑彩吧。」
+
+- **改回 r75 的语义**（仅鸿蒙壳；桌面平台不变）：
+  - `auto`（→ 鸿蒙文案「**跟随系统**」，`themeAuto`）：白/黑各一张填进 `white`/`black`，
+    由系统按面板/壁纸明暗**自动挑**（不再读 `app.theme`）；
+  - `light`（浅色图标 / 深色面板）：两张都填白图；
+  - `dark`（深色图标 / 浅色面板）：两张都填黑图；
+  - `colorful`（彩色图标，r75 鸿蒙扩展）：两张都填 `tray_colorful.png`。
+- **撤回 r76 的配色管道**：宿主 `readTraySettings()` 不再读 `app.theme`、快照不再带
+  `appTheme`；`TrayBridge.TraySnapshot` 去掉 `appTheme`；`SystemTray` 删除
+  `resolveIconColor()`（appTheme→白/黑 的解析），`add()`/轮询直接用
+  `normalizeIconColor(snapshot.trayIconColor)`；渲染层 `auto` 文案恢复
+  `isHarmony ? themeAuto : trayIconColorAuto`。
+- **保留**：r76 的「左键单击托盘图标」设置（panel/window）与 r77 的全部修复
+  （`appForeground` 门控、remove 成功后更新、TrayPanel 自愈、16000068 容忍）均未动；
+  schema/`trayClickAction`/26 语言文案未动。
+- 门禁 `check-tray-icon-color.mjs` 同步改为 r78 断言（40 项，含「不再下发/消费 appTheme」）；
+  `check-tray-click-action.mjs` 40 项不变。前端 4 文件 131 测试通过，i18n 26 语言。
+- 只重建了 renderer dist（host + ArkTS 由 build-hap/hvigor 重新打包；server schema 未变）。
+- 版本 `2.4.5.78` / `240500078`；产物 MD5 `f26f57e69cabf6c7930a77d2de593c6c`。
+- 真机验收：[testplans/r78.md](testplans/r78.md)
+
 ## r77 · 修复托盘左键单击切换失效（removeFromStatusBar 需要前台窗口）（2026-12-23）
 
 > 维护者实测 r76 两种情况都错：① 冷启动没开过面板 → 设「直接打开软件」正常 → 再切回

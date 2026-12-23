@@ -716,3 +716,36 @@ HarmonyOS `statusBarManager.StatusBarIcon` 只有 `white`（深色背景）/`bla
   与 `getCurrentInstanceKey ... Multi-instance is not supported`（r76 冷启动首次 add 也有），但图标
   显示/点击正常、r54 以来一直如此；与本次 bug 无因果，先记录。
 - `statusBarView` 扩展日志只有 `tray panel extension onCreate/onDestroy`（各 1 行），没有错误。
+
+---
+
+## 2026-12-23 · r78：托盘图标颜色模式恢复 r75「跟随白黑彩」
+
+**维护者要求**：r76 把 auto 改成上游的"跟随应用主题"语义；「还是改回之前的跟随白黑彩吧」。
+
+**改动**（仅撤销 r76 的颜色语义部分，保留 r76 左键单击设置与 r77 修复）：
+
+- 渲染层 `appearance-dialog.tsx`：`auto` 文案恢复 `isHarmony ? themeAuto : trayIconColorAuto`
+  （鸿蒙「跟随系统」/ 桌面「跟随应用主题」）。
+- 宿主 `scripts/host/main.mjs`：`readTraySettings()` 去掉 `app.theme` 读取；快照缓存/下发
+  字段去掉 `appTheme`（只留 `trayIconColor` + `trayClickAction`）。
+- `TrayBridge.ets`：`TraySnapshot` 去掉 `appTheme`；注释更新为 r78 语义。
+- `SystemTray.ets`：删除 `resolveIconColor()`（appTheme→白/黑的解析）；`add()` 与
+  `refreshIconColor()` 直接用 `SystemTray.normalizeIconColor(snapshot.trayIconColor)`；
+  `loadIcons('auto')` 保持 r74/r75 的白/黑各一张（系统自动挑），`light`/`dark`/`colorful`
+  分支不变；r77 的 `appForeground`/`reapplyForClickAction` 等全部保留。
+- 门禁 `scripts/check-tray-icon-color.mjs` 改回 r78 断言（40 项）：鸿蒙 auto 文案 themeAuto、
+  桌面 trayIconColorAuto、`appTheme` 不再下发/消费、`readTraySettings()` 真函数行为
+  （快照只剩两个字段）；`check-tray-click-action.mjs` 未动（40 项仍过）。
+- 前端 4 测试文件 131 passed（appearance-dialog 鸿蒙 auto 文案断言改回 `System`）；
+  `check:i18n` 26 locales 未变。
+- dist：只重建 renderer-web（`app-root-CzxoALtD.js` / `index-CHPfTQ8_.js`）；server/worker
+  dist 未变（schema 未动）；build-hap 重新打包 host main.mjs 与 ArkTS。
+- r78 HAP 语义核验：renderer 中 auto 标签为 `_ ? themeAuto : trayIconColorAuto`；
+  `ets/modules.abc` 无 `appTheme`/`resolveIconColor`，含 `normalizeIconColor` 与 r77 符号
+  （`tryApplyPendingClickAction` 等）；`main.mjs` 无 `appTheme`、含 `trayIconColor`/`trayClickAction`。
+  注意 `motrix.systemColorMode` 仍在 abc 中——那是 EntryAbility r67/r68 的系统外观通道，
+  与托盘颜色无关，未动。
+- 产物：`Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.78-debug-signed-r78.hap`
+  · 196,696,012 B · MD5 `f26f57e69cabf6c7930a77d2de593c6c`。
+- 真机验收：[testplans/r78.md](../testplans/r78.md)。

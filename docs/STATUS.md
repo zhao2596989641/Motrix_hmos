@@ -6,7 +6,7 @@
 > 规矩（2026-12-01 维护者定）：**改完就更新，更新就提交**。
 > 对话可能丢失，但 git 里的记录不会 —— 所以状态必须落在仓库里，不能只存在对话上下文里。
 
-**最后更新**：2026-12-23 13:55（bug 修复对话：r77 修托盘左键切换失效——removeFromStatusBar 需前台窗口）
+**最后更新**：2026-12-23 14:50（bug 修复对话：r78 托盘颜色恢复「跟随白黑彩」）
 
 ---
 
@@ -16,10 +16,10 @@
 |---|---|
 | 仓库 HEAD | 以 `git log -1` 为准 |
 | 工作区状态 | 见第三节 |
-| 当前版本 | `2.4.5.77` / `versionCode 240500077` / 徽章 `r77` |
-| 最新产物 | `Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.77-debug-signed-r77.hap`<br>196,694,758 B（187.6 MiB） · MD5 `f85c0596fe15f9dc9a5508557c43685a` |
+| 当前版本 | `2.4.5.78` / `versionCode 240500078` / 徽章 `r78` |
+| 最新产物 | `Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.78-debug-signed-r78.hap`<br>196,696,012 B（187.6 MiB） · MD5 `f26f57e69cabf6c7930a77d2de593c6c` |
 | 产物状态 | ✅ `verify-hap` 全绿 · ⏳ **待真机验证** |
-| 上一版（回退点） | r76：`74a6f43b556a3e5eb784a3b945fe7a86`（有左键切换 bug）；r75：`bb0b002aa8834af154938d52cad353a3`；r74：`e5d55c284a2d585f9498725b34ac57a0`；r73：`ff886fde54b0b6296440924973768f49`；r72：`f31e4cc9b7b9d3252ecebe7ca1a02c8f`；r71：`3c50327f954831a4104946f38834a2c9`；r69：`b959e75ee253a44a23a99bc3b9b52be7`（维护者已真机验证 r67/r69） |
+| 上一版（回退点） | r77：`f85c0596fe15f9dc9a5508557c43685a`；r76：`74a6f43b556a3e5eb784a3b945fe7a86`（有左键切换 bug）；r75：`bb0b002aa8834af154938d52cad353a3`；r74：`e5d55c284a2d585f9498725b34ac57a0`；r73：`ff886fde54b0b6296440924973768f49`；r72：`f31e4cc9b7b9d3252ecebe7ca1a02c8f`；r71：`3c50327f954831a4104946f38834a2c9`；r69：`b959e75ee253a44a23a99bc3b9b52be7`（维护者已真机验证 r67/r69） |
 
 **主人验收总目录**：[ACCEPTANCE-UPSTREAM-v2.5.2.md](ACCEPTANCE-UPSTREAM-v2.5.2.md) —— 逐项查验用。
 
@@ -61,7 +61,7 @@
 | **三键配色不跟随深色 / 托盘速度图配色** | ✅ r68 修复（运行期同步刷三键 + 托盘对齐主界面 chart token），⏳ 待真机验证 |
 | **托盘点「打开文件位置」顺带弹主窗口** | ✅ r69 修复（面板只 terminateSelf，不再发"打开主窗口"事件），⏳ 待真机验证 |
 | **后端未就绪时关窗 → 应用 SIGABRT 退出** | ✅ r71 修复（启动清理残留 `host-stop-request`），⏳ 待真机验证 |
-| **托盘图标颜色设置（外观弹窗缺项）** | ✅ r74 适配（鸿蒙壳显示设置项；ArkTS `updateStatusBarIcon` 强制浅/深色）<br>✅ r75 加「彩色图标」（上游彩色托盘图直接填 white/black 两槽）<br>✅ r76 auto 语义对齐上游（跟随应用主题，文案 trayIconColorAuto），⏳ 待真机验证 |
+| **托盘图标颜色设置（外观弹窗缺项）** | ✅ r74 适配（鸿蒙壳显示设置项；ArkTS `updateStatusBarIcon` 强制浅/深色）<br>✅ r75 加「彩色图标」（上游彩色托盘图直接填 white/black 两槽）<br>r76 曾改 auto 为跟随应用主题；<br>✅ r78 按维护者要求恢复 r75 语义：auto 跟随系统（白/黑自动挑），light/dark/colorful 共 4 项，⏳ 待真机验证 |
 | **托盘左键单击行为设置（鸿蒙专属新增）** | ✅ r76 新增 `app.trayClickAction`：打开托盘面板（默认）/ 直接打开 Motrix（abilityName 空串 + statusBarIconClick）<br>✅ r77 修切换失效（removeFromStatusBar 需前台窗口 1010710004）：前台才重挂 + 失败保留旧态 + 面板自愈，⏳ 待真机验证 |
 
 ## 五、还没做 / 待验
@@ -73,12 +73,11 @@
    触发路径（r71）。注意 r70 里"单进程模型"的说法**是错的**：
    `BackGroundAbility` / `statusBarView` 都是独立进程。
 
-1. **r77 真机验证**（清单见 [testplans/r77.md](testplans/r77.md)）——重点：
-   两个 r76 bug：① 冷启动没开过面板 → 设「直接打开软件」→ 切回「打开面板」应能弹面板；
-   ② 开过面板 → 切「直接打开软件」→ 点击应直接开主窗不弹面板。
-   窗口开着改设置 1–2 秒内生效；若保存后立刻收窗，改的回前台才应用（系统限制
-   1010710004，期间按旧行为、不会没反应）；面板看到 window 设置会自愈收起并开主窗；
-   来回切 5 次稳定；颜色/Dock/右键/关窗收托盘回归。
+1. **r78 真机验证**（清单见 [testplans/r78.md](testplans/r78.md)）——重点：
+   「托盘图标颜色」第一项回到「跟随系统」（auto 白/黑由系统按面板明暗自动挑）；
+   浅色/深色/彩色图标正常；r77 左键切换修复回归（面板 ↔ 直接打开 Motrix）；
+   冷启动保留；托盘/面板/关窗收托盘/Dock 回归。
+   上一版 r77 的清单仍适用（[testplans/r77.md](testplans/r77.md)）。
 2. **r71 真机验证**（清单见 [testplans/r71.md](testplans/r71.md)）——重点：
    **后端没就绪时点关闭**应收进托盘而不是退出；反复"关闭→唤回"5 次稳定。
    同时带走 r69（托盘「打开文件位置」不弹主窗口）、r68（三键配色 + 托盘图表配色）、
