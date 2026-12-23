@@ -1381,6 +1381,7 @@
       "trayIconColorAuto": "Ikuti tema aplikasi",
       "trayIconColorLight": "Ikon terang (panel gelap)",
       "trayIconColorDark": "Ikon gelap (panel terang)",
+      "trayIconColorColorful": "Ikon berwarna",
       "reduceMotion": "Kurangi gerakan",
       "reduceMotionDesc": "Gunakan lebih sedikit animasi dalam aplikasi.",
       "hardwareAcceleration": "Akselerasi perangkat keras",

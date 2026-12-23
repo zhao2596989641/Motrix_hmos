@@ -1949,6 +1949,7 @@
       "trayIconColor": "Цвят на иконата в системната област",
       "trayIconColorAuto": "Според темата на приложението",
       "trayIconColorDark": "Тъмна икона (светъл панел)",
+      "trayIconColorColorful": "Цветна икона",
       "trayIconColorDesc": "Изберете цвят, който се откроява върху системния панел.",
       "trayIconColorLight": "Светла икона (тъмен панел)",
       "traySpeedometer": "Показване на скоростта в лентата с менюта",

@@ -1949,6 +1949,7 @@
       "trayIconColor": "رنگ آیکون سینی سیستم",
       "trayIconColorAuto": "پیروی از پوستهٔ برنامه",
       "trayIconColorDark": "آیکون تیره (پنل روشن)",
+      "trayIconColorColorful": "نماد رنگی",
       "trayIconColorDesc": "رنگی انتخاب کنید که روی پنل سیستم به‌خوبی دیده شود.",
       "trayIconColorLight": "آیکون روشن (پنل تیره)",
       "traySpeedometer": "نمایش سرعت در نوار منو",

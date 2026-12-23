@@ -1395,6 +1395,7 @@
       "trayIconColorAuto": "Uygulama temasını kullan",
       "trayIconColorLight": "Açık simge (koyu panel)",
       "trayIconColorDark": "Koyu simge (açık panel)",
+      "trayIconColorColorful": "Renkli simge",
       "reduceMotion": "Hareketi azalt",
       "reduceMotionDesc": "Uygulama genelinde daha az animasyon kullanın.",
       "hardwareAcceleration": "Donanım hızlandırma",

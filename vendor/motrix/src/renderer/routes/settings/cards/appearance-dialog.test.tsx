@@ -321,12 +321,13 @@ describe('<AppearanceDialog>', () => {
     ).toBeInTheDocument()
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     await user.click(select)
+    // 鸿蒙能显示彩色图标：多出「彩色图标」选项（上游 Windows 同款彩色托盘图）
     await user.click(
-      await screen.findByRole('option', { name: 'Dark icon (light panel)' })
+      await screen.findByRole('option', { name: 'Colorful icon' })
     )
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(transport.invoke).toHaveBeenCalledWith(Commands.UpdateSettings, {
-      app: { trayIconColor: 'dark' },
+      app: { trayIconColor: 'colorful' },
     })
   })
 
@@ -349,6 +350,8 @@ describe('<AppearanceDialog>', () => {
     expect(select).toHaveTextContent('Follow app theme')
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     await user.click(select)
+    // 「彩色图标」只在鸿蒙壳提供（Electron 桌面端没有这个选项）
+    expect(screen.queryByRole('option', { name: 'Colorful icon' })).toBeNull()
     await user.click(
       await screen.findByRole('option', { name: 'Light icon (dark panel)' })
     )

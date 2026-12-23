@@ -2025,6 +2025,7 @@
       "trayIconColor": "لون أيقونة علبة النظام",
       "trayIconColorAuto": "اتباع سمة التطبيق",
       "trayIconColorDark": "أيقونة داكنة (لوحة فاتحة)",
+      "trayIconColorColorful": "أيقونة ملونة",
       "trayIconColorDesc": "اختر لونًا واضحًا على لوحة النظام.",
       "trayIconColorLight": "أيقونة فاتحة (لوحة داكنة)",
       "traySpeedometer": "إظهار السرعة في شريط القوائم",

@@ -1423,6 +1423,7 @@
       "trayIconColorAuto": "Как в теме приложения",
       "trayIconColorLight": "Светлый значок (тёмная панель)",
       "trayIconColorDark": "Тёмный значок (светлая панель)",
+      "trayIconColorColorful": "Цветной значок",
       "reduceMotion": "Уменьшить движение",
       "reduceMotionDesc": "Использовать меньше анимации в приложении.",
       "hardwareAcceleration": "Аппаратное ускорение",

@@ -1395,6 +1395,7 @@
       "trayIconColorAuto": "Anwendungsdesign folgen",
       "trayIconColorLight": "Helles Symbol (dunkle Leiste)",
       "trayIconColorDark": "Dunkles Symbol (helle Leiste)",
+      "trayIconColorColorful": "Farbiges Symbol",
       "reduceMotion": "Bewegung reduzieren",
       "reduceMotionDesc": "Weniger Animationen in der gesamten Anwendung verwenden.",
       "hardwareAcceleration": "Hardwarebeschleunigung",

@@ -1381,6 +1381,7 @@
       "trayIconColorAuto": "跟隨應用程式主題",
       "trayIconColorLight": "淺色圖示（深色面板）",
       "trayIconColorDark": "深色圖示（淺色面板）",
+      "trayIconColorColorful": "彩色圖示",
       "reduceMotion": "減少動畫",
       "reduceMotionDesc": "減少介面中的動態效果。",
       "hardwareAcceleration": "硬體加速",

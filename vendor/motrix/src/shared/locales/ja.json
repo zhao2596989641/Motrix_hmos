@@ -1381,6 +1381,7 @@
       "trayIconColorAuto": "アプリのテーマに合わせる",
       "trayIconColorLight": "明るいアイコン（暗いパネル向け）",
       "trayIconColorDark": "暗いアイコン（明るいパネル向け）",
+      "trayIconColorColorful": "カラーアイコン",
       "reduceMotion": "視差効果を減らす",
       "reduceMotionDesc": "アプリ全体のアニメーションを減らします。",
       "hardwareAcceleration": "ハードウェアアクセラレーション",

@@ -1395,6 +1395,7 @@
       "trayIconColorAuto": "Follow app theme",
       "trayIconColorLight": "Light icon (dark panel)",
       "trayIconColorDark": "Dark icon (light panel)",
+      "trayIconColorColorful": "Colorful icon",
       "reduceMotion": "Reduce motion",
       "reduceMotionDesc": "Use fewer animations throughout the app.",
       "hardwareAcceleration": "Hardware acceleration",

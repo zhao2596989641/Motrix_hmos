@@ -1409,6 +1409,7 @@
       "trayIconColorAuto": "Usar el tema de la aplicación",
       "trayIconColorLight": "Icono claro (panel oscuro)",
       "trayIconColorDark": "Icono oscuro (panel claro)",
+      "trayIconColorColorful": "Icono a color",
       "reduceMotion": "Reducir movimiento",
       "reduceMotionDesc": "Usa menos animaciones en toda la aplicación.",
       "hardwareAcceleration": "Aceleración por hardware",

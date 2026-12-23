@@ -1381,6 +1381,7 @@
       "trayIconColorAuto": "Theo chủ đề ứng dụng",
       "trayIconColorLight": "Biểu tượng sáng (nền tối)",
       "trayIconColorDark": "Biểu tượng tối (nền sáng)",
+      "trayIconColorColorful": "Biểu tượng màu",
       "reduceMotion": "Giảm chuyển động",
       "reduceMotionDesc": "Giảm hiệu ứng chuyển động trong toàn bộ ứng dụng.",
       "hardwareAcceleration": "Tăng tốc phần cứng",

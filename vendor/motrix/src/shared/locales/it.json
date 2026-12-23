@@ -1409,6 +1409,7 @@
       "trayIconColorAuto": "Segui il tema dell’app",
       "trayIconColorLight": "Icona chiara (pannello scuro)",
       "trayIconColorDark": "Icona scura (pannello chiaro)",
+      "trayIconColorColorful": "Icona colorata",
       "reduceMotion": "Riduci movimento",
       "reduceMotionDesc": "Usa meno animazioni nell’app.",
       "hardwareAcceleration": "Accelerazione hardware",

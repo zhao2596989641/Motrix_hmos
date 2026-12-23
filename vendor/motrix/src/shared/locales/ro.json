@@ -1968,6 +1968,7 @@
       "trayIconColor": "Culoarea pictogramei din zona de notificare",
       "trayIconColorAuto": "Urmează tema aplicației",
       "trayIconColorDark": "Pictogramă de culoare închisă (panou luminos)",
+      "trayIconColorColorful": "Pictogramă colorată",
       "trayIconColorDesc": "Alege o culoare vizibilă pe panoul sistemului.",
       "trayIconColorLight": "Pictogramă de culoare deschisă (panou întunecat)",
       "traySpeedometer": "Arată viteza în bara de meniu",

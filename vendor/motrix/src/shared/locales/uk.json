@@ -1987,6 +1987,7 @@
       "trayIconColor": "Колір значка в системному лотку",
       "trayIconColorAuto": "За темою застосунку",
       "trayIconColorDark": "Темний значок (світла панель)",
+      "trayIconColorColorful": "Кольорова піктограма",
       "trayIconColorDesc": "Виберіть колір, який добре видно на системній панелі.",
       "trayIconColorLight": "Світлий значок (темна панель)",
       "traySpeedometer": "Показувати швидкість у смузі меню",

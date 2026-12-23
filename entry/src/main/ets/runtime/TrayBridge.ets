@@ -77,8 +77,8 @@ export interface TraySnapshot {
   totalBytes?: number;
   state?: string;
   /**
-   * 托盘图标颜色（r74 新增）：来自设置 app.trayIconColor。
-   * 取值 auto / light / dark；旧快照没有这个字段时一律按 auto 处理。
+   * 托盘图标颜色（r74 新增，r75 加 colorful）：来自设置 app.trayIconColor。
+   * 取值 auto / light / dark / colorful；旧快照没有这个字段时一律按 auto 处理。
    */
   trayIconColor?: string;
   tasks?: TrayTask[];

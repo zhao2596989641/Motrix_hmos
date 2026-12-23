@@ -1967,6 +1967,7 @@
       "trayIconColor": "Couleur de l’icône de notification",
       "trayIconColorAuto": "Suivre le thème de l’application",
       "trayIconColorDark": "Icône sombre (panneau clair)",
+      "trayIconColorColorful": "Icône colorée",
       "trayIconColorDesc": "Choisissez une couleur qui reste visible sur le panneau de votre système.",
       "trayIconColorLight": "Icône claire (panneau sombre)",
       "traySpeedometer": "Afficher le débit dans la barre des menus",

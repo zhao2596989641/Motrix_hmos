@@ -1949,6 +1949,7 @@
       "trayIconColor": "Farge på systemstatusikon",
       "trayIconColorAuto": "Følg appens tema",
       "trayIconColorDark": "Mørkt ikon (lyst panel)",
+      "trayIconColorColorful": "Farget ikon",
       "trayIconColorDesc": "Velg en farge som skiller seg ut på systempanelet.",
       "trayIconColorLight": "Lyst ikon (mørkt panel)",
       "traySpeedometer": "Vis hastighet i menylinjen",

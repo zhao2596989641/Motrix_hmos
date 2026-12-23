@@ -1423,6 +1423,7 @@
       "trayIconColorAuto": "Zgodnie z motywem aplikacji",
       "trayIconColorLight": "Jasna ikona (ciemny panel)",
       "trayIconColorDark": "Ciemna ikona (jasny panel)",
+      "trayIconColorColorful": "Kolorowa ikona",
       "reduceMotion": "Ogranicz ruch",
       "reduceMotionDesc": "Używaj mniej animacji w aplikacji.",
       "hardwareAcceleration": "Przyspieszenie sprzętowe",

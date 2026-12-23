@@ -1476,7 +1476,8 @@ function readTrayIconColor() {
     if (mtime !== trayIconColorMtimeMs) {
       const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
       const raw = parsed && parsed.app ? parsed.app.trayIconColor : undefined
-      trayIconColorCache = raw === 'light' || raw === 'dark' || raw === 'auto' ? raw : 'auto'
+      trayIconColorCache =
+        raw === 'light' || raw === 'dark' || raw === 'colorful' || raw === 'auto' ? raw : 'auto'
       // 解析成功后才记 mtime：万一只读到了半截 JSON，下一 tick 还能重试
       trayIconColorMtimeMs = mtime
     }

@@ -1968,6 +1968,7 @@
       "trayIconColor": "Color de la icona de la safata",
       "trayIconColorAuto": "Seguir el tema de l'aplicació",
       "trayIconColorDark": "Icona fosca (tauler clar)",
+      "trayIconColorColorful": "Icona en color",
       "trayIconColorDesc": "Trieu un color que destaqui al tauler del sistema.",
       "trayIconColorLight": "Icona clara (tauler fosc)",
       "traySpeedometer": "Mostrar la velocitat a la barra de menús",

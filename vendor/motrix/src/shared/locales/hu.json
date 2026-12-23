@@ -1395,6 +1395,7 @@
       "trayIconColorAuto": "Alkalmazástéma követése",
       "trayIconColorLight": "Világos ikon (sötét panel)",
       "trayIconColorDark": "Sötét ikon (világos panel)",
+      "trayIconColorColorful": "Színes ikon",
       "reduceMotion": "Mozgás csökkentése",
       "reduceMotionDesc": "Kevesebb animáció használata az alkalmazásban.",
       "hardwareAcceleration": "Hardveres gyorsítás",

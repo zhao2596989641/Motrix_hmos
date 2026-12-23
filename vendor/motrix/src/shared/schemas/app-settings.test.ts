@@ -130,7 +130,7 @@ describe('appSettingsSchema', () => {
         'auto'
       )
     }
-    for (const trayIconColor of ['auto', 'light', 'dark']) {
+    for (const trayIconColor of ['auto', 'light', 'dark', 'colorful']) {
       expect(appSettingsSchema.parse({ trayIconColor }).trayIconColor).toBe(
         trayIconColor
       )

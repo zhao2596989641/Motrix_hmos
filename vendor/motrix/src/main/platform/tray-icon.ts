@@ -137,6 +137,16 @@ export function createLinuxIconProvider(
 
   return {
     async init() {
+      // HarmonyOS 移植（r75）：colorful 直接使用上游自带的彩色托盘图（Windows 同款）。
+      if (getColor() === 'colorful') {
+        normalIcon = nativeImage.createFromPath(
+          path.join(trayAssetDir, 'mo-tray-colorful-normal.png')
+        )
+        activeIcon = nativeImage.createFromPath(
+          path.join(trayAssetDir, 'mo-tray-colorful-active.png')
+        )
+        return
+      }
       const theme = getThemePrefix()
       normalIcon = nativeImage.createFromPath(
         path.join(trayAssetDir, `mo-tray-${theme}-normal.png`)

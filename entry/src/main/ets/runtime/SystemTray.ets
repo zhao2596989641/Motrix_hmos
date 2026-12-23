@@ -44,15 +44,19 @@ const PANEL_HEIGHT = 740;
 /**
  * 托盘图标颜色（r74，对应上游设置 app.trayIconColor）。
  *
- * 鸿蒙的 StatusBarIcon 只有 white（深色背景用）/ black（浅色背景用）两张图，
- * 由系统按壁纸/面板明暗自动挑；没有"直接设颜色"的接口。
- *   · auto  : 两张图各给对应颜色，交给系统自动挑（= 跟随系统面板）
- *   · light : 两张字段都填白色图 ⇒ 不管背景如何都显示浅色图标（深色面板）
- *   · dark  : 两张字段都填黑色图 ⇒ 永远显示深色图标（浅色面板）
+ * 鸿蒙的 StatusBarIcon 只有 white（深色背景用）/ black（浅色背景用）两个槽位，
+ * 由系统按壁纸/面板明暗自动挑；没有"直接设颜色"的接口，但传进槽位的**可以是彩色图**
+ * （系统不会强制反色）：上游 Windows 托盘就是彩色图标，Clash 鸿蒙版开 TUN 也是把
+ * 渐变彩色 PNG 同时填进两个槽位直接显示彩色。
+ *   · auto    : 两张图各给对应颜色，交给系统自动挑（= 跟随系统面板）
+ *   · light   : 两张字段都填白色图 ⇒ 不管背景如何都显示浅色图标（深色面板）
+ *   · dark    : 两张字段都填黑色图 ⇒ 永远显示深色图标（浅色面板）
+ *   · colorful: 两张字段都填同一张彩色图（tray_colorful.png，上游彩色托盘图）⇒ 显示彩色
  */
 const ICON_COLOR_AUTO = 'auto';
 const ICON_COLOR_LIGHT = 'light';
 const ICON_COLOR_DARK = 'dark';
+const ICON_COLOR_COLORFUL = 'colorful';
 /** 与宿主 tray-state.json 的刷新节奏一致（1s）；只有值变了才真去更新系统图标 */
 const ICON_COLOR_POLL_MS = 1000;
 
@@ -311,7 +315,7 @@ export class SystemTray {
   }
 
   private static normalizeIconColor(raw: string | undefined): string {
-    if (raw === ICON_COLOR_LIGHT || raw === ICON_COLOR_DARK) {
+    if (raw === ICON_COLOR_LIGHT || raw === ICON_COLOR_DARK || raw === ICON_COLOR_COLORFUL) {
       return raw;
     }
     return ICON_COLOR_AUTO;
@@ -391,10 +395,18 @@ export class SystemTray {
    *
    * r74：`color` 为 light / dark 时把同一张单色图填进 white/black 两个字段，
    * 强制系统始终显示该颜色的图标（详见文件顶部 ICON_COLOR_* 注释）。
+   * r75：`color` 为 colorful 时两个字段都填彩色图（系统不会反色/强制单色）。
    */
   private async loadIcons(color: string = ICON_COLOR_AUTO): Promise<statusBarManager.StatusBarIcon | null> {
-    const white = await this.loadRawSvg('tray_white.svg');
-    const black = await this.loadRawSvg('tray_black.svg');
+    if (color === ICON_COLOR_COLORFUL) {
+      const colorful = await this.loadRawImage('tray_colorful.png');
+      if (colorful !== null) {
+        return { white: colorful, black: colorful };
+      }
+      hilog.warn(DOMAIN, TAG, 'colorful tray png unavailable, fallback to monochrome');
+    }
+    const white = await this.loadRawImage('tray_white.svg');
+    const black = await this.loadRawImage('tray_black.svg');
     if (white !== null && black !== null) {
       if (color === ICON_COLOR_LIGHT) {
         return { white: white, black: white };
@@ -418,8 +430,8 @@ export class SystemTray {
     }
   }
 
-  /** 从 rawfile 读单色 SVG 并转 PixelMap（官方示例的做法） */
-  private async loadRawSvg(name: string): Promise<image.PixelMap | null> {
+  /** 从 rawfile 读图（单色 SVG 或彩色 PNG）并转 PixelMap（官方示例的做法） */
+  private async loadRawImage(name: string): Promise<image.PixelMap | null> {
     try {
       const data = await this.context.resourceManager.getRawFileContent(name);
       const source = image.createImageSource(data.buffer as ArrayBuffer);
@@ -429,7 +441,7 @@ export class SystemTray {
       return await source.createPixelMap();
     } catch (error) {
       const err = error as BusinessError;
-      hilog.warn(DOMAIN, TAG, 'loadRawSvg(%{public}s) failed: %{public}s', name, err.message);
+      hilog.warn(DOMAIN, TAG, 'loadRawImage(%{public}s) failed: %{public}s', name, err.message);
       return null;
     }
   }

@@ -90,6 +90,19 @@ describe('createLinuxIconProvider', () => {
     }
   )
 
+  it('uses the colorful artwork when the colorful option is selected', async () => {
+    const provider = createLinuxIconProvider(assetDir, () => 'colorful')
+    await provider.init()
+    for (const active of [false, true]) {
+      expect(provider.getIcon(active)).toEqual({
+        filePath: path.join(
+          assetDir,
+          `mo-tray-colorful-${active ? 'active' : 'normal'}.png`
+        ),
+      })
+    }
+  })
+
   it('reloads a changed preference and resumes following the application theme', async () => {
     let color: TrayIconColor = 'light'
     const provider = createLinuxIconProvider(assetDir, () => color)

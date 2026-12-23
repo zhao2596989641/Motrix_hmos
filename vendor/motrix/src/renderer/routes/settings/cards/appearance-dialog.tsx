@@ -216,7 +216,10 @@ export function AppearanceDialog({
   // 只能靠原生壳注入的 __MOTRIX_PLATFORM__ 识别。托盘图标颜色在鸿蒙上由 ArkTS 的
   // statusBarManager.updateStatusBarIcon 实现（见 entry/.../SystemTray.ets）。
   const isHarmony = isHarmonyShell()
-  const trayIconColorOptions = [
+  const trayIconColorOptions: Array<{
+    value: AppearanceFields['trayIconColor']
+    label: string
+  }> = [
     {
       value: 'auto',
       label: t(
@@ -229,7 +232,18 @@ export function AppearanceDialog({
     },
     { value: 'light', label: t('settings.appearance.trayIconColorLight') },
     { value: 'dark', label: t('settings.appearance.trayIconColorDark') },
-  ] satisfies Array<{ value: AppearanceFields['trayIconColor']; label: string }>
+    // HarmonyOS 移植（r75）：鸿蒙的 StatusBarIcon 可以显示彩色图——传入彩色图片即可
+    // （上游 Windows 托盘就是彩色图标；Clash 鸿蒙版开 TUN 用渐变彩色图）。鸿蒙壳多给
+    // 一个「彩色图标」选项，选它后 ArkTS 把 tray_colorful.png 填进 white/black 两个槽位。
+    ...(isHarmony
+      ? [
+          {
+            value: 'colorful' as const,
+            label: t('settings.appearance.trayIconColorColorful'),
+          },
+        ]
+      : []),
+  ]
 
   return (
     <Dialog

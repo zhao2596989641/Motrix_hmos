@@ -1949,6 +1949,7 @@
       "trayIconColor": "Kleur van systeemvakpictogram",
       "trayIconColorAuto": "Appthema volgen",
       "trayIconColorDark": "Donker pictogram (licht paneel)",
+      "trayIconColorColorful": "Gekleurd pictogram",
       "trayIconColorDesc": "Kies een kleur die opvalt op je systeempaneel.",
       "trayIconColorLight": "Licht pictogram (donker paneel)",
       "traySpeedometer": "Snelheid tonen in menubalk",

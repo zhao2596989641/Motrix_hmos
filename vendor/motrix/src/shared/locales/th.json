@@ -1930,6 +1930,7 @@
       "trayIconColor": "สีไอคอนถาดระบบ",
       "trayIconColorAuto": "ตามธีมแอป",
       "trayIconColorDark": "ไอคอนสีเข้ม (แผงสีอ่อน)",
+      "trayIconColorColorful": "ไอคอนสี",
       "trayIconColorDesc": "เลือกสีที่มองเห็นได้ชัดบนแผงระบบ",
       "trayIconColorLight": "ไอคอนสีอ่อน (แผงสีเข้ม)",
       "traySpeedometer": "แสดงความเร็วในแถบเมนู",

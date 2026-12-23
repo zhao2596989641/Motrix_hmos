@@ -1381,6 +1381,7 @@
       "trayIconColorAuto": "앱 테마 따르기",
       "trayIconColorLight": "밝은 아이콘(어두운 패널용)",
       "trayIconColorDark": "어두운 아이콘(밝은 패널용)",
+      "trayIconColorColorful": "컬러 아이콘",
       "reduceMotion": "동작 줄이기",
       "reduceMotionDesc": "앱 전체에서 애니메이션 사용을 줄입니다.",
       "hardwareAcceleration": "하드웨어 가속",
