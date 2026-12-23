@@ -1460,31 +1460,47 @@ if (env.MOTRIX_DEV_DUMP === '1') {
 const trayStatePath = path.join(dataDir, 'tray-state.json')
 const trayCmdPath = path.join(dataDir, 'tray-cmd.jsonl')
 
-// r74：托盘图标颜色（设置里的 app.trayIconColor）也随快照带给端侧。
+// r74/r76：托盘相关的外观设置随快照带给端侧：
+//   · trayIconColor（r74；r76 对齐上游：auto = 跟随应用主题，由 ArkTS 用 appTheme 解析）
+//   · appTheme（r76：设置 app.theme，system/light/dark —— auto 选图的依据）
+//   · trayClickAction（r76：鸿蒙专属「左键单击托盘图标」= panel | window）
 //
 // 为什么走 tray-state.json：设置由渲染层/服务端写入 <dataDir>/settings.json，而
-// 真正改状态栏图标的是主进程 ArkTS（statusBarManager.updateStatusBarIcon）。
-// 两边没有现成回调通道，沿用现有的"文件即 IPC"：这里（按 mtime 缓存）读设置，
-// 每秒随快照一起写出去；端侧 SystemTray 轮询，只在值变化时才更新图标
+// 真正改状态栏图标的是主进程 ArkTS（statusBarManager）。两边没有现成回调通道，
+// 沿用现有的"文件即 IPC"：这里（按 mtime 缓存）读设置，每秒随快照一起写出去；
+// 端侧 SystemTray 轮询，只在值变化时才更新图标/重挂图标
 // （系统对 updateStatusBarIcon 有调用频率限制，不能每秒都调）。
-let trayIconColorCache = 'auto'
-let trayIconColorMtimeMs = -1
-function readTrayIconColor() {
+let traySettingsCache = {
+  trayIconColor: 'auto',
+  appTheme: 'system',
+  trayClickAction: 'panel',
+}
+let traySettingsMtimeMs = -1
+function readTraySettings() {
   const settingsPath = path.join(dataDir, 'settings.json')
   try {
     const mtime = fs.statSync(settingsPath).mtimeMs
-    if (mtime !== trayIconColorMtimeMs) {
+    if (mtime !== traySettingsMtimeMs) {
       const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
-      const raw = parsed && parsed.app ? parsed.app.trayIconColor : undefined
-      trayIconColorCache =
-        raw === 'light' || raw === 'dark' || raw === 'colorful' || raw === 'auto' ? raw : 'auto'
+      const app = parsed && parsed.app ? parsed.app : {}
+      const rawColor = app.trayIconColor
+      const rawTheme = app.theme
+      const rawClick = app.trayClickAction
+      traySettingsCache = {
+        trayIconColor:
+          rawColor === 'light' || rawColor === 'dark' || rawColor === 'colorful' || rawColor === 'auto'
+            ? rawColor
+            : 'auto',
+        appTheme: rawTheme === 'light' || rawTheme === 'dark' || rawTheme === 'system' ? rawTheme : 'system',
+        trayClickAction: rawClick === 'window' || rawClick === 'panel' ? rawClick : 'panel',
+      }
       // 解析成功后才记 mtime：万一只读到了半截 JSON，下一 tick 还能重试
-      trayIconColorMtimeMs = mtime
+      traySettingsMtimeMs = mtime
     }
   } catch {
-    // settings.json 尚未生成 / 正被原子替换：沿用上一次的值（首次为 auto）
+    // settings.json 尚未生成 / 正被原子替换：沿用上一次的值（首次为默认值）
   }
-  return trayIconColorCache
+  return traySettingsCache
 }
 // 深链命令队列：**启动时不清空**（冷启动的磁力链/种子文件在宿主起来之前就已经入队了）
 const deeplinkCmdPath = path.join(dataDir, 'deeplink-cmd.jsonl')
@@ -1810,8 +1826,8 @@ async function trayTick() {
       at: Date.now(),
       engine: engineState,
       pid: process.pid,
-      // r74：端侧托盘图标颜色（auto / light / dark）
-      trayIconColor: readTrayIconColor(),
+      // r74/r76：托盘外观设置（端侧 SystemTray 读）
+      ...readTraySettings(),
       active: summary.active,
       waiting: summary.waiting,
       paused: summary.paused,

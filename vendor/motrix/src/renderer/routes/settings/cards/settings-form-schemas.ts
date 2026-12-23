@@ -31,6 +31,7 @@ export const appearanceFormSchema = appSettingsInputSchema.pick({
   showDownloadProgress: true,
   keepStatsBarVisible: true,
   trayIconColor: true,
+  trayClickAction: true,
   liquidGlassEffect: true,
 })
 

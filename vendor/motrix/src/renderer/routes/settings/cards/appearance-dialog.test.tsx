@@ -275,7 +275,7 @@ describe('<AppearanceDialog>', () => {
   })
 
   it.each(['darwin', 'win32', 'web'])(
-    'hides the Linux tray color selector on %s',
+    'hides the Linux tray color selector and HarmonyOS click option on %s',
     async (platform) => {
       Object.defineProperty(transport, 'platform', {
         configurable: true,
@@ -292,6 +292,10 @@ describe('<AppearanceDialog>', () => {
       await screen.findByRole('combobox', { name: 'Theme' })
       expect(
         screen.queryByRole('combobox', { name: 'Tray icon color' })
+      ).toBeNull()
+      // 「托盘左键单击」是鸿蒙专属（上游没有），桌面/普通 web 不出现
+      expect(
+        screen.queryByRole('combobox', { name: 'Tray icon click' })
       ).toBeNull()
     }
   )
@@ -314,8 +318,9 @@ describe('<AppearanceDialog>', () => {
     const select = await screen.findByRole('combobox', {
       name: 'Tray icon color',
     })
-    // 鸿蒙上 auto 跟随系统面板（不是应用主题），文案用 themeAuto
-    expect(select).toHaveTextContent('System')
+    // r76 对齐上游：auto = 跟随应用主题，文案用上游的 trayIconColorAuto
+    // （「Follow app theme」），不再是 r74/re75 的「System」（那是跟随系统面板）
+    expect(select).toHaveTextContent('Follow app theme')
     expect(
       screen.getByRole('heading', { name: 'System tray' })
     ).toBeInTheDocument()
@@ -328,6 +333,36 @@ describe('<AppearanceDialog>', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(transport.invoke).toHaveBeenCalledWith(Commands.UpdateSettings, {
       app: { trayIconColor: 'colorful' },
+    })
+  })
+
+  it('lets HarmonyOS users choose what left-clicking the tray icon does', async () => {
+    Object.defineProperty(transport, 'platform', {
+      configurable: true,
+      value: 'web',
+    })
+    ;(globalThis as { __MOTRIX_PLATFORM__?: unknown }).__MOTRIX_PLATFORM__ = {}
+    render(
+      <AppearanceDialog
+        open
+        onClose={vi.fn()}
+        labelKey="settings.cards.appearance.title"
+        descKey="settings.cards.appearance.desc"
+      />
+    )
+    const select = await screen.findByRole('combobox', {
+      name: 'Tray icon click',
+    })
+    // 默认：打开托盘面板（保持 r32 起的行为）
+    expect(select).toHaveTextContent('Open the tray panel')
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    await user.click(select)
+    await user.click(
+      await screen.findByRole('option', { name: 'Open Motrix' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(transport.invoke).toHaveBeenCalledWith(Commands.UpdateSettings, {
+      app: { trayClickAction: 'window' },
     })
   })
 

@@ -14,6 +14,10 @@ import {
   speedLimitUnitsSchema,
 } from './speed-limit-units'
 import { DEFAULT_TRAY_ICON_COLOR, trayIconColorSchema } from './tray-icon-color'
+import {
+  DEFAULT_TRAY_CLICK_ACTION,
+  trayClickActionSchema,
+} from './tray-click-action'
 import { windowMinimumDimensionSchema } from './window-bounds'
 
 export const appUpdateChannelSchema = z.enum(['stable', 'beta'])
@@ -77,6 +81,8 @@ export const appSettingsSchema = z.object({
   keepStatsBarVisible: z.boolean().catch(false),
   traySpeedometer: z.boolean().catch(true),
   trayIconColor: trayIconColorSchema.catch(DEFAULT_TRAY_ICON_COLOR),
+  // HarmonyOS 移植（r76）：托盘左键单击行为（上游无此设置）
+  trayClickAction: trayClickActionSchema.catch(DEFAULT_TRAY_CLICK_ACTION),
   magnetFileSelection: z.boolean().catch(true),
   magnetFileSelectionAutoDownload: z.boolean().catch(false),
   magnetFileSelectionTimeoutSeconds:

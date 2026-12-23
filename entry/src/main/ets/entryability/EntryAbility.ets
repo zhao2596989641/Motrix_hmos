@@ -343,6 +343,8 @@ export default class EntryAbility extends UIAbility {
         if (ok) {
           tray.registerListeners((menuCode) => {
             this.onTrayMenu(menuCode);
+          }, () => {
+            this.onTrayIconClick();
           });
         }
       }).catch((error: BusinessError) => {
@@ -352,6 +354,16 @@ export default class EntryAbility extends UIAbility {
       const err = error as BusinessError;
       this.diag(`setupTray threw: ${err.message}`);
     }
+  }
+
+  /**
+   * 托盘左键单击（r76）：仅当设置 app.trayClickAction = 'window' 时才会走到这里
+   * （那时 quickOperation.abilityName 是空串，系统不弹面板而发 statusBarIconClick）。
+   * panel 模式下系统直接弹托盘面板，这个回调可能不触发。
+   */
+  private onTrayIconClick(): void {
+    this.diag('tray icon click -> restore main window');
+    this.restoreMainWindow();
   }
 
   /** 托盘菜单/左键点击的处理 */

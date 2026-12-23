@@ -79,8 +79,16 @@ export interface TraySnapshot {
   /**
    * 托盘图标颜色（r74 新增，r75 加 colorful）：来自设置 app.trayIconColor。
    * 取值 auto / light / dark / colorful；旧快照没有这个字段时一律按 auto 处理。
+   * r76 起 auto 与上游一致 = 跟随应用主题（用 appTheme 解析）。
    */
   trayIconColor?: string;
+  /** 应用主题设置 app.theme（r76）：system / light / dark —— auto 选图依据 */
+  appTheme?: string;
+  /**
+   * 托盘左键单击行为（r76，鸿蒙专属设置）：来自 app.trayClickAction。
+   * 取值 panel（打开托盘面板，默认）/ window（直接打开主窗口）；缺省按 panel。
+   */
+  trayClickAction?: string;
   tasks?: TrayTask[];
   history?: TraySpeedPoint[];
 }

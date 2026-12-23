@@ -23,7 +23,7 @@ import { BusinessError, emitter } from '@kit.BasicServicesKit';
 import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { readTraySnapshot } from './TrayBridge';
+import { readTraySnapshot, TraySnapshot } from './TrayBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'MOTRIX-TRAY';
@@ -42,15 +42,17 @@ export const TRAY_MENU_SHOW = 'tray:show';
 const PANEL_HEIGHT = 740;
 
 /**
- * 托盘图标颜色（r74，对应上游设置 app.trayIconColor）。
+ * 托盘图标颜色（r74；r75 加 colorful；r76 对齐上游语义）。
  *
  * 鸿蒙的 StatusBarIcon 只有 white（深色背景用）/ black（浅色背景用）两个槽位，
- * 由系统按壁纸/面板明暗自动挑；没有"直接设颜色"的接口，但传进槽位的**可以是彩色图**
- * （系统不会强制反色）：上游 Windows 托盘就是彩色图标，Clash 鸿蒙版开 TUN 也是把
- * 渐变彩色 PNG 同时填进两个槽位直接显示彩色。
- *   · auto    : 两张图各给对应颜色，交给系统自动挑（= 跟随系统面板）
- *   · light   : 两张字段都填白色图 ⇒ 不管背景如何都显示浅色图标（深色面板）
- *   · dark    : 两张字段都填黑色图 ⇒ 永远显示深色图标（浅色面板）
+ * 但传进槽位的**可以是彩色图**（系统不会强制反色）：上游 Windows 托盘就是彩色图标，
+ * Clash 鸿蒙版开 TUN 也是把渐变彩色 PNG 同时填进两个槽位直接显示彩色。
+ * 与上游 tray-icon.ts 的 Linux provider 保持同一套语义：
+ *   · auto    : 跟随**应用主题**（上游 nativeTheme.themeSource = app.theme）——
+ *               appTheme=dark → 浅色（白）图标；appTheme=light → 深色（黑）图标；
+ *               appTheme=system → 按系统深浅色（AppStorage 'motrix.systemColorMode'）
+ *   · light   : 浅色图标（深色面板）→ 两张字段都填白色图
+ *   · dark    : 深色图标（浅色面板）→ 两张字段都填黑色图
  *   · colorful: 两张字段都填同一张彩色图（tray_colorful.png，上游彩色托盘图）⇒ 显示彩色
  */
 const ICON_COLOR_AUTO = 'auto';
@@ -59,6 +61,16 @@ const ICON_COLOR_DARK = 'dark';
 const ICON_COLOR_COLORFUL = 'colorful';
 /** 与宿主 tray-state.json 的刷新节奏一致（1s）；只有值变了才真去更新系统图标 */
 const ICON_COLOR_POLL_MS = 1000;
+
+/**
+ * 托盘左键单击行为（r76，鸿蒙专属设置 app.trayClickAction；上游没有这个设置，
+ * 桌面端按平台固定：macOS 左键弹菜单、Windows/Linux 左键切换主窗口）。
+ *   · panel : quickOperation.abilityName = 'TrayStatusBarAbility' ⇒ 系统弹出托盘面板（默认）
+ *   · window: quickOperation.abilityName = '' ⇒ 不弹面板，点击交给 statusBarIconClick
+ *             事件（官方文档：空串时由 statusBarIconClick 处理）⇒ 直接唤回主窗口
+ */
+const TRAY_CLICK_PANEL = 'panel';
+const TRAY_CLICK_WINDOW = 'window';
 
 export class SystemTray {
   private readonly context: common.UIAbilityContext;
@@ -70,6 +82,8 @@ export class SystemTray {
   private iconColorTimer: number = -1;
   private appliedIconColor: string = ICON_COLOR_AUTO;
   private iconColorUpdating: boolean = false;
+  /** r76：当前生效的左键单击行为（panel / window） */
+  private clickAction: string = TRAY_CLICK_PANEL;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -89,8 +103,12 @@ export class SystemTray {
       return true;
     }
     try {
-      // 冷启动用快照里上次保存的颜色直接建图标，避免"先 auto 再变"的闪烁
-      const initialColor = this.readIconColor();
+      // 冷启动用快照里上次保存的设置在第一次挂图标时就生效，避免"先默认再变"的闪烁
+      const snapshot = readTraySnapshot(this.context.filesDir);
+      this.clickAction = SystemTray.normalizeClickAction(
+        snapshot === null ? undefined : snapshot.trayClickAction
+      );
+      const initialColor = this.resolveIconColor(snapshot);
       const icons = await this.loadIcons(initialColor);
       if (icons === null) {
         hilog.warn(DOMAIN, TAG, 'tray icons unavailable, skip');
@@ -98,12 +116,7 @@ export class SystemTray {
       }
       const item: statusBarManager.StatusBarItem = {
         icons: icons,
-        quickOperation: {
-          title: 'Motrix',
-          height: PANEL_HEIGHT,
-          abilityName: 'TrayStatusBarAbility',
-          moduleName: 'entry',
-        },
+        quickOperation: this.buildQuickOperation(),
         hoverTips: 'Motrix',
         statusBarGroupMenu: this.buildMenus(),
       };
@@ -131,13 +144,27 @@ export class SystemTray {
    *
    * 官方机制（`@hms.pcService.statusBarManager.d.ts`）：
    *   · `on('statusBarIconClick')` —— 左键点击图标；
-   *     我们有 quickOperation 面板时，系统会先弹面板，这个回调可能不触发（不用它）；
+   *     quickOperation.abilityName 非空时系统先弹面板，这个回调可能不触发；
+   *     r76 起当 clickAction=window（abilityName 空串）时，这个回调就是"直接打开主窗口"的入口；
    *   · `on('rightMenuClick')` —— 带 `menuCode` 且 `notifyOnly:true` 的菜单项被点击，
    *     `emitter.EventData.data` 里承载菜单码（不同版本形态不一：字符串 JSON 或对象）。
    */
-  registerListeners(handleMenuCode: (menuCode: string) => void): void {
+  registerListeners(
+    handleMenuCode: (menuCode: string) => void,
+    handleIconClick: (() => void) | null = null
+  ): void {
     this.unregisterListeners();
     const onIcon = (data: emitter.EventData): void => {
+      if (this.clickAction === TRAY_CLICK_WINDOW) {
+        // r76：左键设为「直接打开软件」时，系统不弹面板，点击事件在这里处理
+        hilog.info(DOMAIN, TAG, 'tray icon clicked -> open main window');
+        if (handleIconClick !== null) {
+          handleIconClick();
+        } else {
+          handleMenuCode(TRAY_MENU_SHOW);
+        }
+        return;
+      }
       // 面板已在左键弹出；这里只留痕，不再额外拉窗口（否则点了图标会同时弹面板+跳主窗）
       hilog.info(DOMAIN, TAG, 'tray icon clicked (panel handled by system)');
     };
@@ -305,13 +332,36 @@ export class SystemTray {
     }
   }
 
-  /** 从快照读当前图标颜色（宿主按 1s 写；旧快照/没有字段按 auto） */
-  private readIconColor(): string {
-    const snapshot = readTraySnapshot(this.context.filesDir);
+  /**
+   * 把快照里的设置解析成真正要显示的图标颜色（r76 对齐上游）。
+   *   · light / dark / colorful 直接使用；
+   *   · auto 跟随应用主题：appTheme=dark→light（白图），appTheme=light→dark（黑图），
+   *     appTheme=system → 按系统深浅色（AppStorage 'motrix.systemColorMode'）。
+   *   · 快照缺失（宿主未就绪）时返回 auto（白/黑各一张交给系统）。
+   */
+  private resolveIconColor(snapshot: TraySnapshot | null): string {
     if (snapshot === null) {
       return ICON_COLOR_AUTO;
     }
-    return SystemTray.normalizeIconColor(snapshot.trayIconColor);
+    const raw = SystemTray.normalizeIconColor(snapshot.trayIconColor);
+    if (raw !== ICON_COLOR_AUTO) {
+      return raw;
+    }
+    const appTheme = snapshot.appTheme;
+    if (appTheme === 'dark') {
+      return ICON_COLOR_LIGHT;
+    }
+    if (appTheme === 'light') {
+      return ICON_COLOR_DARK;
+    }
+    // 应用主题=system（或旧快照没有 appTheme）：按系统深浅色
+    let systemMode = '';
+    try {
+      systemMode = AppStorage.get<string>('motrix.systemColorMode') ?? '';
+    } catch (error) {
+      systemMode = '';
+    }
+    return systemMode === 'dark' ? ICON_COLOR_LIGHT : ICON_COLOR_DARK;
   }
 
   private static normalizeIconColor(raw: string | undefined): string {
@@ -319,6 +369,29 @@ export class SystemTray {
       return raw;
     }
     return ICON_COLOR_AUTO;
+  }
+
+  private static normalizeClickAction(raw: string | undefined): string {
+    return raw === TRAY_CLICK_WINDOW ? TRAY_CLICK_WINDOW : TRAY_CLICK_PANEL;
+  }
+
+  /** 按当前 clickAction 构造 quickOperation（见文件顶部 TRAY_CLICK_* 注释） */
+  private buildQuickOperation(): statusBarManager.QuickOperation {
+    if (this.clickAction === TRAY_CLICK_WINDOW) {
+      // abilityName 空串 ⇒ 不弹面板，点击交给 statusBarIconClick 事件（官方文档）
+      return {
+        title: 'Motrix',
+        height: 1,
+        abilityName: '',
+        moduleName: 'entry',
+      };
+    }
+    return {
+      title: 'Motrix',
+      height: PANEL_HEIGHT,
+      abilityName: 'TrayStatusBarAbility',
+      moduleName: 'entry',
+    };
   }
 
   private startIconColorWatch(): void {
@@ -340,14 +413,29 @@ export class SystemTray {
    * 快照读不到（宿主还没起来/已退出）时保持现状，不要重置成 auto。
    */
   private refreshIconColor(): void {
-    if (!this.added || this.iconColorUpdating) {
+    if (this.iconColorUpdating) {
       return;
     }
     const snapshot = readTraySnapshot(this.context.filesDir);
     if (snapshot === null) {
       return;
     }
-    const next = SystemTray.normalizeIconColor(snapshot.trayIconColor);
+    if (!this.added) {
+      // 重挂图标失败后（例如系统报 1010710003）下一 tick 再试一次
+      this.iconColorUpdating = true;
+      void this.add().then((ok: boolean) => {
+        hilog.info(DOMAIN, TAG, 'tray re-add retry -> %{public}s', String(ok));
+        this.iconColorUpdating = false;
+      });
+      return;
+    }
+    const nextAction = SystemTray.normalizeClickAction(snapshot.trayClickAction);
+    if (nextAction !== this.clickAction) {
+      // quickOperation 不能原地更新（Clash 鸿蒙版实机结论）⇒ 摘掉图标按新模式重挂
+      this.reapplyForClickAction(nextAction);
+      return;
+    }
+    const next = this.resolveIconColor(snapshot);
     if (next === this.appliedIconColor) {
       return;
     }
@@ -356,6 +444,36 @@ export class SystemTray {
       if (ok) {
         this.appliedIconColor = next;
       }
+      this.iconColorUpdating = false;
+    });
+  }
+
+  /**
+   * 左键单击行为变了：摘掉状态栏图标 → 按新的 quickOperation 重新挂上。
+   * 注意不调 remove()：那会 unregisterListeners（右键菜单/点击回调就没了）；
+   * 也不 stopIconColorWatch（失败时下一 tick 还要靠它重试）。
+   */
+  private reapplyForClickAction(action: string): void {
+    if (!this.added || this.iconColorUpdating) {
+      return;
+    }
+    this.iconColorUpdating = true;
+    this.clickAction = action;
+    hilog.info(DOMAIN, TAG, 'tray click action changed -> %{public}s; re-adding icon', action);
+    try {
+      statusBarManager.removeFromStatusBar(this.context);
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'removeFromStatusBar for click action failed: %{public}d %{public}s',
+        err.code, err.message);
+    }
+    this.added = false;
+    // 重新 add 后要再挂一次后台 Ability（Clash 的 applyTrayEvent 重装后也是这样做的）：
+    // 摘掉图标可能同时断开"贴托盘"的挂靠；reset bgHeld 让 add() 里的 holdBackgroundAbility 真正执行
+    this.bgHeld = false;
+    void this.add().then((ok: boolean) => {
+      hilog.info(DOMAIN, TAG, 'tray re-added for click action %{public}s -> %{public}s',
+        action, String(ok));
       this.iconColorUpdating = false;
     });
   }

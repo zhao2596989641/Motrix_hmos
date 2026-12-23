@@ -70,6 +70,7 @@ type AppearanceFields = Pick<
   | 'showDownloadProgress'
   | 'keepStatsBarVisible'
   | 'trayIconColor'
+  | 'trayClickAction'
   | 'liquidGlassEffect'
 >
 
@@ -87,6 +88,7 @@ const DEFAULTS: AppearanceFields = {
   showDownloadProgress: DEFAULT_APP_SETTINGS.showDownloadProgress,
   keepStatsBarVisible: DEFAULT_APP_SETTINGS.keepStatsBarVisible,
   trayIconColor: DEFAULT_APP_SETTINGS.trayIconColor,
+  trayClickAction: DEFAULT_APP_SETTINGS.trayClickAction,
   liquidGlassEffect: DEFAULT_APP_SETTINGS.liquidGlassEffect,
 }
 
@@ -127,6 +129,8 @@ export function AppearanceDialog({
         keepStatsBarVisible:
           all.app.keepStatsBarVisible ?? DEFAULTS.keepStatsBarVisible,
         trayIconColor: all.app.trayIconColor ?? DEFAULTS.trayIconColor,
+        trayClickAction:
+          all.app.trayClickAction ?? DEFAULTS.trayClickAction,
         liquidGlassEffect: all.app.liquidGlassEffect,
       })
     }
@@ -223,11 +227,10 @@ export function AppearanceDialog({
     {
       value: 'auto',
       label: t(
-        // 鸿蒙上 auto 交给系统状态栏按壁纸/面板明暗自动挑 white/black 图标
-        // （跟随的是系统，不是应用主题）⇒ 文案用「跟随系统」才准确。
-        isHarmony
-          ? 'settings.appearance.themeAuto'
-          : 'settings.appearance.trayIconColorAuto'
+        // r76 对齐上游：auto 跟随的是**应用主题**（上游 native-theme-sync 把
+        // app.theme 写入 nativeTheme.themeSource，托盘按 shouldUseDarkColors 选图）。
+        // ArkTS 侧按 tray-state.json 的 appTheme 解析：dark→浅色图标、light→深色图标。
+        'settings.appearance.trayIconColorAuto'
       ),
     },
     { value: 'light', label: t('settings.appearance.trayIconColorLight') },
@@ -244,6 +247,22 @@ export function AppearanceDialog({
         ]
       : []),
   ]
+  // HarmonyOS 移植（r76）：托盘左键单击行为（上游没有该设置，按平台固定）。
+  // 鸿蒙壳由 quickOperation 控制：panel=系统弹托盘面板；window=空 abilityName，
+  // 点击交给 statusBarIconClick 事件直接唤回主窗口。
+  const trayClickActionOptions = [
+    {
+      value: 'panel',
+      label: t('settings.appearance.trayClickActionPanel'),
+    },
+    {
+      value: 'window',
+      label: t('settings.appearance.trayClickActionWindow'),
+    },
+  ] satisfies Array<{
+    value: AppearanceFields['trayClickAction']
+    label: string
+  }>
 
   return (
     <Dialog
@@ -564,6 +583,49 @@ export function AppearanceDialog({
                                 <SelectContent>
                                   <SelectGroup>
                                     {trayIconColorOptions.map((option) => (
+                                      <SelectItem
+                                        key={option.value}
+                                        value={option.value}
+                                      >
+                                        {option.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                            </FormControl>
+                          </SettingsFormRow>
+                        )}
+                      />
+                    )}
+                    {isHarmony && (
+                      <FormField
+                        control={form.control}
+                        name="trayClickAction"
+                        render={({ field }) => (
+                          <SettingsFormRow>
+                            <div className="space-y-1">
+                              <FormLabel>
+                                {t('settings.appearance.trayClickAction')}
+                              </FormLabel>
+                              <FormDescription className="text-xs">
+                                {t('settings.appearance.trayClickActionDesc')}
+                              </FormDescription>
+                            </div>
+                            <FormControl>
+                              <Select
+                                items={trayClickActionOptions}
+                                value={field.value}
+                                onValueChange={(value) => {
+                                  if (value !== null) field.onChange(value)
+                                }}
+                              >
+                                <SettingsSelectTrigger>
+                                  <SelectValue />
+                                </SettingsSelectTrigger>
+                                <SelectContent>
+                                  <SelectGroup>
+                                    {trayClickActionOptions.map((option) => (
                                       <SelectItem
                                         key={option.value}
                                         value={option.value}

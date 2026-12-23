@@ -88,6 +88,7 @@ describe('Settings form schemas', () => {
     ['general', 'notifyOnComplete', 'yes'],
     ['appearance', 'theme', 'unknown'],
     ['appearance', 'trayIconColor', 'white'],
+    ['appearance', 'trayClickAction', 'menu'],
     ['general', 'runMode', 999],
     ['advanced', 'rpcPort', 65536],
     ['advanced', 'rpcPort', NaN],

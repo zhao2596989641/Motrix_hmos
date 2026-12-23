@@ -6,6 +6,7 @@ import type {
 import type { ByteUnitPreference } from '@shared/schemas/byte-unit-system'
 import type { SidebarColor } from '@shared/schemas/sidebar-color'
 import type { SpeedLimitUnits } from '@shared/schemas/speed-limit-units'
+import type { TrayClickAction } from '@shared/schemas/tray-click-action'
 import type { TrayIconColor } from '@shared/schemas/tray-icon-color'
 import type { RunMode } from '../constants'
 import type { EnginePerformanceProfile } from '../constants/engine-performance-profiles'
@@ -264,6 +265,8 @@ export interface MotrixAppSettings {
   traySpeedometer: boolean
   /** Linux tray artwork color; auto follows the resolved application theme. */
   trayIconColor: TrayIconColor
+  /** HarmonyOS tray: what a left-click on the tray icon does (panel or window). */
+  trayClickAction: TrayClickAction
   magnetFileSelection: boolean
   magnetFileSelectionAutoDownload: boolean
   magnetFileSelectionTimeoutSeconds: number

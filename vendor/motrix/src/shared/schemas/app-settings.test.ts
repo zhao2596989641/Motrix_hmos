@@ -140,6 +140,24 @@ describe('appSettingsSchema', () => {
         .success
     ).toBe(false)
   })
+  it('defaults the tray click action to panel and rejects unknown values', () => {
+    expect(DEFAULT_APP_SETTINGS.trayClickAction).toBe('panel')
+    for (const trayClickAction of [undefined, null, 'menu', true]) {
+      expect(
+        appSettingsSchema.parse({ trayClickAction }).trayClickAction
+      ).toBe('panel')
+    }
+    for (const trayClickAction of ['panel', 'window']) {
+      expect(
+        appSettingsSchema.parse({ trayClickAction }).trayClickAction
+      ).toBe(trayClickAction)
+    }
+    expect(
+      appSettingsInputSchema
+        .partial()
+        .safeParse({ trayClickAction: 'menu' }).success
+    ).toBe(false)
+  })
   it('keeps selection timeout downloads opt-in with a 60 second default', () => {
     expect(DEFAULT_APP_SETTINGS.magnetFileSelectionAutoDownload).toBe(false)
     expect(DEFAULT_APP_SETTINGS.magnetFileSelectionTimeoutSeconds).toBe(60)
