@@ -23,6 +23,7 @@ import { BusinessError, emitter } from '@kit.BasicServicesKit';
 import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { readTraySnapshot } from './TrayBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'MOTRIX-TRAY';
@@ -40,12 +41,31 @@ export const TRAY_MENU_SHOW = 'tray:show';
  */
 const PANEL_HEIGHT = 740;
 
+/**
+ * 托盘图标颜色（r74，对应上游设置 app.trayIconColor）。
+ *
+ * 鸿蒙的 StatusBarIcon 只有 white（深色背景用）/ black（浅色背景用）两张图，
+ * 由系统按壁纸/面板明暗自动挑；没有"直接设颜色"的接口。
+ *   · auto  : 两张图各给对应颜色，交给系统自动挑（= 跟随系统面板）
+ *   · light : 两张字段都填白色图 ⇒ 不管背景如何都显示浅色图标（深色面板）
+ *   · dark  : 两张字段都填黑色图 ⇒ 永远显示深色图标（浅色面板）
+ */
+const ICON_COLOR_AUTO = 'auto';
+const ICON_COLOR_LIGHT = 'light';
+const ICON_COLOR_DARK = 'dark';
+/** 与宿主 tray-state.json 的刷新节奏一致（1s）；只有值变了才真去更新系统图标 */
+const ICON_COLOR_POLL_MS = 1000;
+
 export class SystemTray {
   private readonly context: common.UIAbilityContext;
   private added: boolean = false;
   private bgHeld: boolean = false;
   private iconClickHandler: ((data: emitter.EventData) => void) | null = null;
   private menuClickHandler: ((data: emitter.EventData) => void) | null = null;
+  /** r74：托盘图标颜色轮询（宿主写 tray-state.json → 这里每秒看一次） */
+  private iconColorTimer: number = -1;
+  private appliedIconColor: string = ICON_COLOR_AUTO;
+  private iconColorUpdating: boolean = false;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -65,7 +85,9 @@ export class SystemTray {
       return true;
     }
     try {
-      const icons = await this.loadIcons();
+      // 冷启动用快照里上次保存的颜色直接建图标，避免"先 auto 再变"的闪烁
+      const initialColor = this.readIconColor();
+      const icons = await this.loadIcons(initialColor);
       if (icons === null) {
         hilog.warn(DOMAIN, TAG, 'tray icons unavailable, skip');
         return false;
@@ -83,7 +105,9 @@ export class SystemTray {
       };
       statusBarManager.addToStatusBar(this.context, item);
       this.added = true;
-      hilog.info(DOMAIN, TAG, 'tray icon added');
+      this.appliedIconColor = initialColor;
+      this.startIconColorWatch();
+      hilog.info(DOMAIN, TAG, 'tray icon added color=%{public}s', initialColor);
       // 挂靠后台 Ability（见文件头注释），必须在图标加成功之后
       setTimeout(() => {
         this.holdBackgroundAbility();
@@ -158,6 +182,7 @@ export class SystemTray {
   /** 移除状态栏图标（退出时调用，避免残留"幽灵图标"） */
   remove(): void {
     this.unregisterListeners();
+    this.stopIconColorWatch();
     if (!this.added) {
       return;
     }
@@ -276,6 +301,81 @@ export class SystemTray {
     }
   }
 
+  /** 从快照读当前图标颜色（宿主按 1s 写；旧快照/没有字段按 auto） */
+  private readIconColor(): string {
+    const snapshot = readTraySnapshot(this.context.filesDir);
+    if (snapshot === null) {
+      return ICON_COLOR_AUTO;
+    }
+    return SystemTray.normalizeIconColor(snapshot.trayIconColor);
+  }
+
+  private static normalizeIconColor(raw: string | undefined): string {
+    if (raw === ICON_COLOR_LIGHT || raw === ICON_COLOR_DARK) {
+      return raw;
+    }
+    return ICON_COLOR_AUTO;
+  }
+
+  private startIconColorWatch(): void {
+    this.stopIconColorWatch();
+    this.iconColorTimer = setInterval(() => {
+      this.refreshIconColor();
+    }, ICON_COLOR_POLL_MS);
+  }
+
+  private stopIconColorWatch(): void {
+    if (this.iconColorTimer !== -1) {
+      clearInterval(this.iconColorTimer);
+      this.iconColorTimer = -1;
+    }
+  }
+
+  /**
+   * 每秒看一次宿主快照里的 trayIconColor；只有变化并且图标仍挂着才更新。
+   * 快照读不到（宿主还没起来/已退出）时保持现状，不要重置成 auto。
+   */
+  private refreshIconColor(): void {
+    if (!this.added || this.iconColorUpdating) {
+      return;
+    }
+    const snapshot = readTraySnapshot(this.context.filesDir);
+    if (snapshot === null) {
+      return;
+    }
+    const next = SystemTray.normalizeIconColor(snapshot.trayIconColor);
+    if (next === this.appliedIconColor) {
+      return;
+    }
+    this.iconColorUpdating = true;
+    void this.updateIconColor(next).then((ok: boolean) => {
+      if (ok) {
+        this.appliedIconColor = next;
+      }
+      this.iconColorUpdating = false;
+    });
+  }
+
+  /** 调系统接口换图标；失败不更新 appliedIconColor，下一 tick 还会重试 */
+  private async updateIconColor(color: string): Promise<boolean> {
+    try {
+      const icons = await this.loadIcons(color);
+      if (icons === null) {
+        return false;
+      }
+      // 只传像素图（不重建菜单/面板），系统接口 from API 12；调用太频繁会报 1010710003，
+      // 所以只在设置真的变了时调一次。
+      statusBarManager.updateStatusBarIcon(this.context, icons);
+      hilog.info(DOMAIN, TAG, 'tray icon color -> %{public}s', color);
+      return true;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'updateStatusBarIcon failed: %{public}d %{public}s',
+        err.code, err.message);
+      return false;
+    }
+  }
+
   /**
    * 加载白/黑两套图标（r54：华为设计规范要求的**单色自适应**状态栏图标）。
    *
@@ -288,11 +388,20 @@ export class SystemTray {
    * 边缘发灰、不像系统图标。现在改成 rawfile 里两张手写的单色 SVG
    * （`tray_white.svg` / `tray_black.svg`，形状取自上游 extra/tray/tray.svg）。
    * rawfile 读取失败时退回彩色 startIcon，保证图标至少能出来。
+   *
+   * r74：`color` 为 light / dark 时把同一张单色图填进 white/black 两个字段，
+   * 强制系统始终显示该颜色的图标（详见文件顶部 ICON_COLOR_* 注释）。
    */
-  private async loadIcons(): Promise<statusBarManager.StatusBarIcon | null> {
+  private async loadIcons(color: string = ICON_COLOR_AUTO): Promise<statusBarManager.StatusBarIcon | null> {
     const white = await this.loadRawSvg('tray_white.svg');
     const black = await this.loadRawSvg('tray_black.svg');
     if (white !== null && black !== null) {
+      if (color === ICON_COLOR_LIGHT) {
+        return { white: white, black: white };
+      }
+      if (color === ICON_COLOR_DARK) {
+        return { white: black, black: black };
+      }
       return { white: white, black: black };
     }
     hilog.warn(DOMAIN, TAG, 'monochrome tray svg unavailable, fallback to startIcon');

@@ -41,6 +41,7 @@ import { Separator } from '@renderer/components/ui/separator'
 import { Switch } from '@renderer/components/ui/switch'
 import { useByteFormat } from '@renderer/hooks/use-byte-format'
 import { pickDirty } from '@renderer/lib/form-utils'
+import { isHarmonyShell } from '@renderer/lib/platform-actions'
 import { saveSettings } from '@renderer/lib/settings-save'
 import { useSidebarColorState } from '@renderer/lib/sidebar-color'
 import { transport } from '@renderer/lib/transport'
@@ -211,8 +212,21 @@ export function AppearanceDialog({
   const isMac = transport.platform === 'darwin'
   const isWindows = transport.platform === 'win32'
   const isLinux = transport.platform === 'linux'
+  // HarmonyOS 移植（r74）：鸿蒙壳的 transport.platform 恒为 'web'（HTTP/WS 传输），
+  // 只能靠原生壳注入的 __MOTRIX_PLATFORM__ 识别。托盘图标颜色在鸿蒙上由 ArkTS 的
+  // statusBarManager.updateStatusBarIcon 实现（见 entry/.../SystemTray.ets）。
+  const isHarmony = isHarmonyShell()
   const trayIconColorOptions = [
-    { value: 'auto', label: t('settings.appearance.trayIconColorAuto') },
+    {
+      value: 'auto',
+      label: t(
+        // 鸿蒙上 auto 交给系统状态栏按壁纸/面板明暗自动挑 white/black 图标
+        // （跟随的是系统，不是应用主题）⇒ 文案用「跟随系统」才准确。
+        isHarmony
+          ? 'settings.appearance.themeAuto'
+          : 'settings.appearance.trayIconColorAuto'
+      ),
+    },
     { value: 'light', label: t('settings.appearance.trayIconColorLight') },
     { value: 'dark', label: t('settings.appearance.trayIconColorDark') },
   ] satisfies Array<{ value: AppearanceFields['trayIconColor']; label: string }>
@@ -492,7 +506,7 @@ export function AppearanceDialog({
                         </SettingsFormRow>
                       )}
                     />
-                    {(isMac || isWindows || isLinux) && (
+                    {(isMac || isWindows || isLinux || isHarmony) && (
                       <>
                         <Separator className="my-4" />
                         <h3 className="text-sm font-semibold">
@@ -501,12 +515,14 @@ export function AppearanceDialog({
                               ? 'settings.appearance.dockAndMenuBar'
                               : isWindows
                                 ? 'settings.appearance.taskbar'
-                                : 'settings.appearance.menuBar'
+                                : isHarmony
+                                  ? 'settings.appearance.systemTray'
+                                  : 'settings.appearance.menuBar'
                           )}
                         </h3>
                       </>
                     )}
-                    {isLinux && (
+                    {(isLinux || isHarmony) && (
                       <FormField
                         control={form.control}
                         name="trayIconColor"

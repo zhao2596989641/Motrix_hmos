@@ -1459,6 +1459,32 @@ if (env.MOTRIX_DEV_DUMP === '1') {
 //   operator cookie** 发 RPC —— 好处是凭据不出宿主，面板不需要知道 token。
 const trayStatePath = path.join(dataDir, 'tray-state.json')
 const trayCmdPath = path.join(dataDir, 'tray-cmd.jsonl')
+
+// r74：托盘图标颜色（设置里的 app.trayIconColor）也随快照带给端侧。
+//
+// 为什么走 tray-state.json：设置由渲染层/服务端写入 <dataDir>/settings.json，而
+// 真正改状态栏图标的是主进程 ArkTS（statusBarManager.updateStatusBarIcon）。
+// 两边没有现成回调通道，沿用现有的"文件即 IPC"：这里（按 mtime 缓存）读设置，
+// 每秒随快照一起写出去；端侧 SystemTray 轮询，只在值变化时才更新图标
+// （系统对 updateStatusBarIcon 有调用频率限制，不能每秒都调）。
+let trayIconColorCache = 'auto'
+let trayIconColorMtimeMs = -1
+function readTrayIconColor() {
+  const settingsPath = path.join(dataDir, 'settings.json')
+  try {
+    const mtime = fs.statSync(settingsPath).mtimeMs
+    if (mtime !== trayIconColorMtimeMs) {
+      const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+      const raw = parsed && parsed.app ? parsed.app.trayIconColor : undefined
+      trayIconColorCache = raw === 'light' || raw === 'dark' || raw === 'auto' ? raw : 'auto'
+      // 解析成功后才记 mtime：万一只读到了半截 JSON，下一 tick 还能重试
+      trayIconColorMtimeMs = mtime
+    }
+  } catch {
+    // settings.json 尚未生成 / 正被原子替换：沿用上一次的值（首次为 auto）
+  }
+  return trayIconColorCache
+}
 // 深链命令队列：**启动时不清空**（冷启动的磁力链/种子文件在宿主起来之前就已经入队了）
 const deeplinkCmdPath = path.join(dataDir, 'deeplink-cmd.jsonl')
 const TORRENT_MAX_BYTES = 8 * 1024 * 1024
@@ -1783,6 +1809,8 @@ async function trayTick() {
       at: Date.now(),
       engine: engineState,
       pid: process.pid,
+      // r74：端侧托盘图标颜色（auto / light / dark）
+      trayIconColor: readTrayIconColor(),
       active: summary.active,
       waiting: summary.waiting,
       paused: summary.paused,

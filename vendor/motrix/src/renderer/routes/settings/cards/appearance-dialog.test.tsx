@@ -62,6 +62,7 @@ beforeEach(async () => {
     configurable: true,
     value: 'darwin',
   })
+  delete (globalThis as { __MOTRIX_PLATFORM__?: unknown }).__MOTRIX_PLATFORM__
   vi.stubGlobal('ResizeObserver', MockResizeObserver)
   vi.mocked(transport.invoke).mockReset()
   vi.mocked(transport.invoke).mockImplementation(async (channel: string) => {
@@ -294,6 +295,40 @@ describe('<AppearanceDialog>', () => {
       ).toBeNull()
     }
   )
+
+  it('shows the tray icon color selector in the HarmonyOS shell (transport platform is web)', async () => {
+    Object.defineProperty(transport, 'platform', {
+      configurable: true,
+      value: 'web',
+    })
+    // 鸿蒙壳：原生注入 __MOTRIX_PLATFORM__，transport.platform 仍是 'web'
+    ;(globalThis as { __MOTRIX_PLATFORM__?: unknown }).__MOTRIX_PLATFORM__ = {}
+    render(
+      <AppearanceDialog
+        open
+        onClose={vi.fn()}
+        labelKey="settings.cards.appearance.title"
+        descKey="settings.cards.appearance.desc"
+      />
+    )
+    const select = await screen.findByRole('combobox', {
+      name: 'Tray icon color',
+    })
+    // 鸿蒙上 auto 跟随系统面板（不是应用主题），文案用 themeAuto
+    expect(select).toHaveTextContent('System')
+    expect(
+      screen.getByRole('heading', { name: 'System tray' })
+    ).toBeInTheDocument()
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    await user.click(select)
+    await user.click(
+      await screen.findByRole('option', { name: 'Dark icon (light panel)' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(transport.invoke).toHaveBeenCalledWith(Commands.UpdateSettings, {
+      app: { trayIconColor: 'dark' },
+    })
+  })
 
   it('lets Linux users save only the tray color without changing the application theme', async () => {
     Object.defineProperty(transport, 'platform', {
