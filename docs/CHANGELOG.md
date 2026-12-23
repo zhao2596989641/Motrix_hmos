@@ -3,6 +3,33 @@
 > 本项目按「一轮一包」迭代：每轮出 debug HAP、真机验证、记录问题与修法。
 > 完整逐项状态见 `docs/FEATURE-MATRIX.md`；构建见 `docs/BUILD.md`。
 
+## r75 · 托盘图标颜色：增加「彩色图标」（鸿蒙）（2026-12-23）
+
+> r74 补上了鸿蒙缺失的「托盘图标颜色」设置，但只做了 auto/light/dark 单色自适应，
+> 文档里还写成"鸿蒙 StatusBarIcon 只有白/黑两张图"。维护者指出：鸿蒙可以直接显示**彩色**图
+> （Clash 鸿蒙版开 TUN 后托盘变渐变彩色猫；上游 Motrix 的 Windows 托盘本身就是彩色图标）。
+
+**查证**：MCP 文档说 `StatusBarIcon.white/black` 是"深色/浅色背景下展示的图标，**建议**纯白/纯黑"，
+支持 PNG/SVG 等格式；`clash_verge_ohos` 的 `TrayIcon.ets` 在 TUN 开启时把
+`icons/tray_tun_gradient.png` 同时填进 white/black（自定义图路径甚至同一 PixelMap 对象传两槽），
+系统不会强制反色。所以槽位里放彩色图 ⇒ 直接显示彩色。
+
+- **渲染层**：鸿蒙壳的外观弹窗「托盘图标颜色」多一项「**彩色图标**」（`colorful`）；
+  桌面平台不出现该选项；26 个语言文件补 `settings.appearance.trayIconColorColorful`。
+- **资源**：随包 `entry/src/main/resources/rawfile/tray_colorful.png`
+  ← 上游 `extra/tray/mo-tray-colorful-normal.png`（Windows 同款彩色 Motrix 托盘图标，512×512 RGBA）。
+- **ArkTS**：`color === 'colorful'` 时 `loadRawImage('tray_colorful.png')`，white/black 两个字段都填它；
+  读不到回退单色（auto）。`loadRawSvg` 改名 `loadRawImage`（同一实现也读 PNG）。
+- **宿主**：`tray-state.json` 的 `trayIconColor` 白名单加 `colorful`。
+- **schema**：`trayIconColorSchema` 枚举加 `colorful`；Electron Linux provider 也补了 colorful 分支
+  （用上游彩色图），避免该值落到桌面端时语义不明。
+- 测试：appearance-dialog / app-settings / tray-icon / settings-form-schemas **4 文件 128 通过**；
+  `check:i18n` 26 locales 通过；门禁 `check-tray-icon-color.mjs` 扩到 **38 项**。
+- 构建注意：本轮改了 shared schema，**server dist 也必须重建**（设置保存走服务端 zod 校验，
+  不重建会拒 `colorful`）；renderer + server + worker 三段都重建了。
+- 版本 `2.4.5.75` / `240500075`；产物 MD5 `bb0b002aa8834af154938d52cad353a3`。
+- 真机验收清单：[testplans/r75.md](testplans/r75.md)
+
 ## r74 · 托盘图标颜色（鸿蒙适配）（2026-12-23）
 
 > 维护者反馈：设置 → 外观 的卡片写着「主题、语言、托盘图标」，但点进去看不到托盘图标设置项。
@@ -17,8 +44,8 @@
 - **ArkTS**（`SystemTray.ets` / `TrayBridge.ets`）：`TraySnapshot` 新增 `trayIconColor`；
   启动时按快照里的颜色建图标，每秒轮询，**值变化才**调
   `statusBarManager.updateStatusBarIcon()`（系统对调用频率有限制：1010710003）。
-  鸿蒙 `StatusBarIcon` 只有 `white`（深色面板）/`black`（浅色面板）两张图，没有直接设颜色的
-  接口：`light` 时把白色单色图填进 white/black 两个字段，`dark` 时都填黑色图，`auto` 保持
+  鸿蒙 `StatusBarIcon` 只有 `white`（深色面板）/`black`（浅色面板）两个槽位，没有直接设颜色的
+  接口（r75 更正：槽位里可以放**彩色图**直接显示，不限于单色）：`light` 时把白色单色图填进 white/black 两个字段，`dark` 时都填黑色图，`auto` 保持
   白/黑各一张由系统自动挑。`remove()` 停止轮询。
 - **门禁**：新增 `scripts/check-tray-icon-color.mjs`（30 项：静态 + 宿主真函数行为，含负向验证）；
   前端 `appearance-dialog.test.tsx` 32/32 通过（新增鸿蒙壳用例）。

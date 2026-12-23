@@ -501,3 +501,63 @@ HarmonyOS `statusBarManager.StatusBarIcon` 只有 `white`（深色背景）/`bla
 
 **未验证点**：`updateStatusBarIcon` 是否接受把同一个 PixelMap 填进 `white`/`black` 两个字段来强制颜色；
 若某个系统版本不接受/仍自动挑图，改为分别创建两份 PixelMap（日志里会有 `updateStatusBarIcon failed` 或仍不变色）。
+
+---
+
+## 2026-12-23 · r75：托盘图标「彩色图标」选项（更正 r74 的"只能单色"误判）
+
+**维护者指出**：鸿蒙可以用彩色的（只是要自己设置）；Clash 鸿蒙版开启后托盘能直接变色，
+让我们查 MCP 和 `clash_verge_ohos` 项目。
+
+### 查证结果
+
+- MCP `statusbar-extension-manager` / `statusbar-extension-guide`：
+  `StatusBarIcon.white/black` 分别用于深/浅背景展示（文档写"**建议**纯白/纯黑"），支持
+  PNG/SVG 等格式。系统只是按背景二选一，**不会把图强制反色**。
+- 本机参考项目 `/storage/Users/currentUser/Documents/codes/clash_verge_ohos`：
+  `codes/ClashVerge_OHOS/entry/src/main/ets/core/TrayIcon.ets`
+  - TUN 开启且没有自定义图时：把 `icons/tray_tun_gradient.png` 读两次分别填
+    `white`/`black` ⇒ 状态栏直接显示紫粉渐变猫（彩色）；
+  - 自定义图标路径：`{ white: pixel, black: pixel }`（同一 PixelMap 对象）也正常。
+- 上游 Motrix 自带彩色托盘图：`extra/tray/mo-tray-colorful-normal.png`（及 `-active.png`），
+  Windows 托盘就用它（`tray-icon.ts` 的 Windows provider），512×512 RGBA。
+- 结论：r74 说"鸿蒙只有白/黑两张图"只对了"两个槽位"，**"只能单色"是错的**——槽位里可以放彩色图。
+  已在 CHANGELOG r74 条里补了更正说明。
+
+### r75 改动
+
+- 渲染层 `appearance-dialog.tsx`：鸿蒙壳的「托盘图标颜色」多一项「彩色图标」（`colorful`）；
+  桌面平台不显示；26 个语言文件加 `settings.appearance.trayIconColorColorful`。
+- 资源：`entry/src/main/resources/rawfile/tray_colorful.png` ← 上游
+  `extra/tray/mo-tray-colorful-normal.png`（上游 Windows 同款彩色图标）。
+- ArkTS `SystemTray.ets`：`color === 'colorful'` 时 `loadRawImage('tray_colorful.png')`，
+  white/black 两个字段都填它；读不到回退单色（auto）。`loadRawSvg` 改名 `loadRawImage`
+  （同一实现也读 PNG）。
+- 宿主 `scripts/host/main.mjs`：`tray-state.json` 的 `trayIconColor` 白名单加 `colorful`。
+- `trayIconColorSchema` 枚举加 `colorful`；Electron Linux provider 也补了 colorful 分支
+  （用上游彩色图 `mo-tray-colorful-{normal,active}.png`），避免该值落到桌面端语义不明。
+
+### 验证
+
+- 测试：`appearance-dialog.test.tsx` / `app-settings.test.ts` / `tray-icon.test.ts` /
+  `settings-form-schemas.test.ts` **4 文件 128 passed**；`check:i18n` 26 locales / 2842 keys passed。
+- 门禁 `scripts/check-tray-icon-color.mjs` 扩到 **38 项**通过（新增 colorful 选项/资源/schema/
+  Linux provider/ArkTS 分支/宿主行为等）。
+- 重建 dist：**renderer + server + worker 三段都重建**。
+  ⚠️ 本轮改了 shared schema，**server 必须重建**——设置保存走服务端 zod 校验，
+  不重建 server dist 会把 `colorful` 打回 `auto`。
+- HAP 语义核验（zip 内直接查）：
+  - `resources/rawfile/tray_colorful.png` 在包里；
+  - renderer `app-root-C6AHmJxa.js` 含 `trayIconColorColorful` / `value:colorful`；
+  - server bundle 含 `auto,light,dark,colorful`；
+  - `ets/modules.abc` 含 `colorful` / `tray_colorful.png` / `updateStatusBarIcon`。
+- `verify-hap` 全绿。产物：
+  `Download/com.lyldeer.dshdesktop/Motrix/com.lyldeer.motrix-2.4.5.75-debug-signed-r75.hap`
+  · 196,681,004 B · MD5 `bb0b002aa8834af154938d52cad353a3`。
+- 真机验收：[testplans/r75.md](../testplans/r75.md)。
+
+### 待真机确认
+
+- 彩色图在 24vp 状态栏的观感（直接用的上游 512×512 PNG；若偏大或报 1010710001 就缩小）。
+- `updateStatusBarIcon` 用同一 PixelMap 填 white/black 是否被系统接受（Clash 自定义图路径这样做，
+  预期没问题；不行就改成读两次分别建 PixelMap）。
