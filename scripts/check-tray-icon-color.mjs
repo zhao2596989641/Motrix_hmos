@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * 托盘图标颜色 / 主题对齐门禁（r74；r75 彩色；r76 对齐上游 auto 语义）。
+ * 托盘图标颜色门禁（r74；r75 彩色；r78 恢复 r75 的「跟随白黑彩」语义）。
  *
  * 背景：
  *   · 上游设置 `app.trayIconColor`（auto / light / dark）只对 Linux 渲染；鸿蒙壳的
  *     transport.platform 恒为 'web'，r74 起靠 isHarmonyShell()（__MOTRIX_PLATFORM__）显示；
- *   · r75  attested 鸿蒙 StatusBarIcon 可放彩色图 ⇒ 多一个鸿蒙专属「彩色图标」(colorful)；
- *   · r76 对齐上游语义：auto = 跟随**应用主题**（上游 native-theme-sync 把 app.theme 写入
- *     nativeTheme.themeSource；托盘按 shouldUseDarkColors 选图）：
- *       appTheme=dark → 浅色(白)图标；appTheme=light → 深色(黑)图标；
- *       appTheme=system → 按系统深浅色（AppStorage 'motrix.systemColorMode'）。
- *     文案恢复上游 trayIconColorAuto（「跟随应用主题」），不再用 themeAuto（「跟随系统」）。
+ *   · r75 确认鸿蒙 StatusBarIcon 可放彩色图 ⇒ 多一个鸿蒙专属「彩色图标」(colorful)；
+ *   · r76 曾把 auto 改成"跟随应用主题"（用 appTheme 解析）以对齐上游 Linux provider；
+ *     r78 按维护者要求改回 r75 语义：auto = 白/黑各一张，由系统按面板明暗自动挑
+ *     （跟随系统）；文案鸿蒙上用 themeAuto（「跟随系统」），桌面仍用 trayIconColorAuto。
  *
  * 判定（静态 + 宿主 readTraySettings 真函数行为）。用法：
  *   node scripts/check-tray-icon-color.mjs
@@ -59,36 +57,30 @@ ok('显示条件包含 isLinux || isHarmony（设置行）', (dialog.match(/isLi
 ok('显示条件包含 isHarmony（分组标题）', /isMac \|\| isWindows \|\| isLinux \|\| isHarmony/.test(dialog))
 ok('鸿蒙分组标题用 systemTray 文案', /settings\.appearance\.systemTray/.test(dialog))
 ok(
-  'auto 文案用上游 trayIconColorAuto（跟随应用主题），不再用 themeAuto 条件分支',
-  /'settings\.appearance\.trayIconColorAuto'/.test(dialog) &&
-    !/isHarmony\s*\?\s*'settings\.appearance\.themeAuto'/.test(dialog)
+  '鸿蒙 auto 文案用 themeAuto（跟随系统），桌面用 trayIconColorAuto',
+  /isHarmony\s*\?\s*'settings\.appearance\.themeAuto'\s*:\s*'settings\.appearance\.trayIconColorAuto'/.test(dialog)
 )
 ok('鸿蒙壳提供「彩色图标」选项（colorful）', /value: 'colorful' as const/.test(dialog) && /settings\.appearance\.trayIconColorColorful/.test(dialog))
 ok('前端单测覆盖鸿蒙壳', /HarmonyOS shell/.test(dialogTest) && /__MOTRIX_PLATFORM__/.test(dialogTest))
 ok('前端单测覆盖 colorful 保存', /trayIconColor: 'colorful'/.test(dialogTest))
-ok('前端单测断言 auto 文案为 Follow app theme', /toHaveTextContent\('Follow app theme'\)/.test(dialogTest))
+ok('前端单测断言鸿蒙 auto 文案为 System', /toHaveTextContent\('System'\)/.test(dialogTest))
 
 // ── 宿主 ──────────────────────────────────────────────────────────────────────
 ok('宿主从 settings.json 读 app.trayIconColor', /app\.trayIconColor|rawColor = app\.trayIconColor/.test(host))
-ok('宿主读 app.theme（auto 选图依据）', /rawTheme = app\.theme/.test(host))
 ok('宿主用 mtime 缓存避免每秒重读', /traySettingsMtimeMs/.test(host))
 ok(
   '宿主只在合法值里选（colorful 也在白名单）',
   /rawColor === 'light' \|\| rawColor === 'dark' \|\| rawColor === 'colorful' \|\| rawColor === 'auto'/.test(host)
 )
-ok(
-  '宿主把 app.theme 归一到 system/light/dark',
-  /rawTheme === 'light' \|\| rawTheme === 'dark' \|\| rawTheme === 'system' \? rawTheme : 'system'/.test(host)
-)
 ok('宿主把托盘设置写进快照（...readTraySettings()）', /\.\.\.readTraySettings\(\)/.test(host))
 ok('TrayBridge.TraySnapshot 带 trayIconColor 字段', /trayIconColor\?: string/.test(bridge))
-ok('TrayBridge.TraySnapshot 带 appTheme 字段', /appTheme\?: string/.test(bridge))
+ok('r78：不再下发/消费 appTheme（auto 回归系统自动挑）', !/appTheme/.test(host) && !/appTheme/.test(bridge))
 ok('schema 允许 colorful 值', /z\.enum\(\['auto', 'light', 'dark', 'colorful'\]\)/.test(read('vendor/motrix/src/shared/schemas/tray-icon-color.ts')))
 ok('Electron Linux 托盘也处理 colorful（用上游彩色图）', /mo-tray-colorful-normal\.png/.test(read('vendor/motrix/src/main/platform/tray-icon.ts')))
 ok('彩色图标资源已随包（rawfile/tray_colorful.png）', existsSync(join(ROOT, 'entry/src/main/resources/rawfile/tray_colorful.png')))
 
 // ── ArkTS 托盘 ────────────────────────────────────────────────────────────────
-ok('SystemTray 引入 readTraySnapshot/TraySnapshot', /import \{ readTraySnapshot, TraySnapshot \} from '\.\/TrayBridge'/.test(tray))
+ok('SystemTray 引入 readTraySnapshot', /import \{ readTraySnapshot \} from '\.\/TrayBridge'/.test(tray))
 ok('SystemTray 调用 statusBarManager.updateStatusBarIcon', /statusBarManager\.updateStatusBarIcon\(this\.context, icons\)/.test(tray))
 ok(
   'light → 两张图都填白色图（强制浅色图标）',
@@ -102,12 +94,10 @@ ok('auto → 白/黑各一张（快照缺失时的兜底）', /return \{ white: 
 ok('colorful → 同一张彩色图填 white/black 两槽', /loadRawImage\('tray_colorful\.png'\)/.test(tray) && /return \{ white: colorful, black: colorful \}/.test(tray))
 ok('colorful 读不到时回退单色', /colorful tray png unavailable, fallback to monochrome/.test(tray))
 ok(
-  'r76：auto 跟随应用主题 —— dark→浅色图标、light→深色图标',
-  /if \(appTheme === 'dark'\) \{\s*return ICON_COLOR_LIGHT;\s*\}\s*if \(appTheme === 'light'\) \{\s*return ICON_COLOR_DARK;/.test(tray)
-)
-ok(
-  'r76：appTheme=system 时按系统深浅色（AppStorage motrix.systemColorMode）',
-  /AppStorage\.get<string>\('motrix\.systemColorMode'\)/.test(tray) && /systemMode === 'dark' \? ICON_COLOR_LIGHT : ICON_COLOR_DARK/.test(tray)
+  'r78：auto 不再跟随应用主题/系统深浅色解析，直接按快照值走',
+  /const next = SystemTray\.normalizeIconColor\(snapshot\.trayIconColor\);/.test(tray) &&
+    !/appTheme/.test(tray) &&
+    !/motrix\.systemColorMode/.test(tray)
 )
 ok('每秒轮询快照', /setInterval\(\(\) => \{\s*this\.refreshIconColor\(\);\s*\}, ICON_COLOR_POLL_MS\)/.test(tray))
 ok('只在值变化时更新（appliedIconColor 比较）', /next === this\.appliedIconColor/.test(tray))
@@ -136,26 +126,26 @@ ok('remove() 停止颜色轮询', /stopIconColorWatch\(\)/.test(tray) && /remove
       utimesSync(settingsPath, t, t)
     }
     const eq = (name, got, want) => ok(`行为：${name}`, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}`)
-    eq('无 settings.json → 默认值', readSettings(), { trayIconColor: 'auto', appTheme: 'system', trayClickAction: 'panel' })
+    eq('无 settings.json → 默认值', readSettings(), { trayIconColor: 'auto', trayClickAction: 'panel' })
 
     writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'light', theme: 'dark', trayClickAction: 'window' } }))
     touch(2000)
-    eq('读到 light / dark / window', readSettings(), { trayIconColor: 'light', appTheme: 'dark', trayClickAction: 'window' })
+    eq('读到 light / window', readSettings(), { trayIconColor: 'light', trayClickAction: 'window' })
 
     writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'colorful', theme: 'light', trayClickAction: 'panel' } }))
     touch(4000)
-    eq('mtime 变化后读到 colorful / light / panel', readSettings(), { trayIconColor: 'colorful', appTheme: 'light', trayClickAction: 'panel' })
+    eq('mtime 变化后读到 colorful / panel', readSettings(), { trayIconColor: 'colorful', trayClickAction: 'panel' })
 
-    writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'white', theme: 'purple', trayClickAction: 'menu' } }))
+    writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'white', trayClickAction: 'menu' } }))
     touch(6000)
-    eq('非法值全部回退默认', readSettings(), { trayIconColor: 'auto', appTheme: 'system', trayClickAction: 'panel' })
+    eq('非法值全部回退默认', readSettings(), { trayIconColor: 'auto', trayClickAction: 'panel' })
 
-    writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'dark', theme: 'system' } }))
+    writeFileSync(settingsPath, JSON.stringify({ app: { trayIconColor: 'dark', theme: 'dark' } }))
     touch(8000)
-    eq('合法值 + 缺 trayClickAction → panel', readSettings(), { trayIconColor: 'dark', appTheme: 'system', trayClickAction: 'panel' })
+    eq('app.theme 不再进快照（只带 trayIconColor/trayClickAction）', readSettings(), { trayIconColor: 'dark', trayClickAction: 'panel' })
 
     rmSync(settingsPath)
-    eq('settings.json 消失时沿用上次缓存', readSettings(), { trayIconColor: 'dark', appTheme: 'system', trayClickAction: 'panel' })
+    eq('settings.json 消失时沿用上次缓存', readSettings(), { trayIconColor: 'dark', trayClickAction: 'panel' })
     rmSync(dir, { recursive: true, force: true })
   }
 }

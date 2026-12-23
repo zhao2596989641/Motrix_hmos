@@ -318,9 +318,9 @@ describe('<AppearanceDialog>', () => {
     const select = await screen.findByRole('combobox', {
       name: 'Tray icon color',
     })
-    // r76 对齐上游：auto = 跟随应用主题，文案用上游的 trayIconColorAuto
-    // （「Follow app theme」），不再是 r74/re75 的「System」（那是跟随系统面板）
-    expect(select).toHaveTextContent('Follow app theme')
+    // r78 按维护者要求恢复 r75 语义：鸿蒙上 auto = 跟随系统面板（白/黑自动挑），
+    // 文案用 themeAuto（「System」）；桌面平台仍是 trayIconColorAuto（「Follow app theme」）
+    expect(select).toHaveTextContent('System')
     expect(
       screen.getByRole('heading', { name: 'System tray' })
     ).toBeInTheDocument()

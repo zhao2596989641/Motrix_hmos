@@ -227,10 +227,12 @@ export function AppearanceDialog({
     {
       value: 'auto',
       label: t(
-        // r76 对齐上游：auto 跟随的是**应用主题**（上游 native-theme-sync 把
-        // app.theme 写入 nativeTheme.themeSource，托盘按 shouldUseDarkColors 选图）。
-        // ArkTS 侧按 tray-state.json 的 appTheme 解析：dark→浅色图标、light→深色图标。
-        'settings.appearance.trayIconColorAuto'
+        // r78 按维护者要求恢复 r75 语义：鸿蒙上 auto 交给系统状态栏按壁纸/面板明暗
+        // 自动挑 white/black 图标（跟随系统，不是应用主题）⇒ 文案用「跟随系统」。
+        // 桌面平台仍用上游 trayIconColorAuto（「跟随应用主题」）。
+        isHarmony
+          ? 'settings.appearance.themeAuto'
+          : 'settings.appearance.trayIconColorAuto'
       ),
     },
     { value: 'light', label: t('settings.appearance.trayIconColorLight') },

@@ -1460,9 +1460,8 @@ if (env.MOTRIX_DEV_DUMP === '1') {
 const trayStatePath = path.join(dataDir, 'tray-state.json')
 const trayCmdPath = path.join(dataDir, 'tray-cmd.jsonl')
 
-// r74/r76：托盘相关的外观设置随快照带给端侧：
-//   · trayIconColor（r74；r76 对齐上游：auto = 跟随应用主题，由 ArkTS 用 appTheme 解析）
-//   · appTheme（r76：设置 app.theme，system/light/dark —— auto 选图的依据）
+// r74/r76/r78：托盘相关的外观设置随快照带给端侧：
+//   · trayIconColor（r74；r75 加 colorful；r78 恢复 auto = 白/黑各一张，由系统按面板明暗自动挑）
 //   · trayClickAction（r76：鸿蒙专属「左键单击托盘图标」= panel | window）
 //
 // 为什么走 tray-state.json：设置由渲染层/服务端写入 <dataDir>/settings.json，而
@@ -1472,7 +1471,6 @@ const trayCmdPath = path.join(dataDir, 'tray-cmd.jsonl')
 // （系统对 updateStatusBarIcon 有调用频率限制，不能每秒都调）。
 let traySettingsCache = {
   trayIconColor: 'auto',
-  appTheme: 'system',
   trayClickAction: 'panel',
 }
 let traySettingsMtimeMs = -1
@@ -1484,14 +1482,12 @@ function readTraySettings() {
       const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
       const app = parsed && parsed.app ? parsed.app : {}
       const rawColor = app.trayIconColor
-      const rawTheme = app.theme
       const rawClick = app.trayClickAction
       traySettingsCache = {
         trayIconColor:
           rawColor === 'light' || rawColor === 'dark' || rawColor === 'colorful' || rawColor === 'auto'
             ? rawColor
             : 'auto',
-        appTheme: rawTheme === 'light' || rawTheme === 'dark' || rawTheme === 'system' ? rawTheme : 'system',
         trayClickAction: rawClick === 'window' || rawClick === 'panel' ? rawClick : 'panel',
       }
       // 解析成功后才记 mtime：万一只读到了半截 JSON，下一 tick 还能重试

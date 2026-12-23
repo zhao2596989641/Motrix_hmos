@@ -23,7 +23,7 @@ import { BusinessError, emitter } from '@kit.BasicServicesKit';
 import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { readTraySnapshot, TraySnapshot } from './TrayBridge';
+import { readTraySnapshot } from './TrayBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'MOTRIX-TRAY';
@@ -42,18 +42,16 @@ export const TRAY_MENU_SHOW = 'tray:show';
 const PANEL_HEIGHT = 740;
 
 /**
- * 托盘图标颜色（r74；r75 加 colorful；r76 对齐上游语义）。
+ * 托盘图标颜色（r74；r75 加 colorful；r78 按维护者要求恢复 r75 的「跟随白黑彩」语义）。
  *
  * 鸿蒙的 StatusBarIcon 只有 white（深色背景用）/ black（浅色背景用）两个槽位，
  * 但传进槽位的**可以是彩色图**（系统不会强制反色）：上游 Windows 托盘就是彩色图标，
  * Clash 鸿蒙版开 TUN 也是把渐变彩色 PNG 同时填进两个槽位直接显示彩色。
- * 与上游 tray-icon.ts 的 Linux provider 保持同一套语义：
- *   · auto    : 跟随**应用主题**（上游 nativeTheme.themeSource = app.theme）——
- *               appTheme=dark → 浅色（白）图标；appTheme=light → 深色（黑）图标；
- *               appTheme=system → 按系统深浅色（AppStorage 'motrix.systemColorMode'）
+ *   · auto    : 白/黑各一张，交给系统按面板/壁纸明暗自动挑（= 跟随系统，r75 语义）
  *   · light   : 浅色图标（深色面板）→ 两张字段都填白色图
  *   · dark    : 深色图标（浅色面板）→ 两张字段都填黑色图
  *   · colorful: 两张字段都填同一张彩色图（tray_colorful.png，上游彩色托盘图）⇒ 显示彩色
+ * （r76 曾把 auto 改成"跟随应用主题"以对齐上游 Linux provider，r78 按维护者要求改回。）
  */
 const ICON_COLOR_AUTO = 'auto';
 const ICON_COLOR_LIGHT = 'light';
@@ -120,7 +118,9 @@ export class SystemTray {
       this.clickAction = SystemTray.normalizeClickAction(
         snapshot === null ? undefined : snapshot.trayClickAction
       );
-      const initialColor = this.resolveIconColor(snapshot);
+      const initialColor = SystemTray.normalizeIconColor(
+        snapshot === null ? undefined : snapshot.trayIconColor
+      );
       const icons = await this.loadIcons(initialColor);
       if (icons === null) {
         hilog.warn(DOMAIN, TAG, 'tray icons unavailable, skip');
@@ -351,38 +351,6 @@ export class SystemTray {
     }
   }
 
-  /**
-   * 把快照里的设置解析成真正要显示的图标颜色（r76 对齐上游）。
-   *   · light / dark / colorful 直接使用；
-   *   · auto 跟随应用主题：appTheme=dark→light（白图），appTheme=light→dark（黑图），
-   *     appTheme=system → 按系统深浅色（AppStorage 'motrix.systemColorMode'）。
-   *   · 快照缺失（宿主未就绪）时返回 auto（白/黑各一张交给系统）。
-   */
-  private resolveIconColor(snapshot: TraySnapshot | null): string {
-    if (snapshot === null) {
-      return ICON_COLOR_AUTO;
-    }
-    const raw = SystemTray.normalizeIconColor(snapshot.trayIconColor);
-    if (raw !== ICON_COLOR_AUTO) {
-      return raw;
-    }
-    const appTheme = snapshot.appTheme;
-    if (appTheme === 'dark') {
-      return ICON_COLOR_LIGHT;
-    }
-    if (appTheme === 'light') {
-      return ICON_COLOR_DARK;
-    }
-    // 应用主题=system（或旧快照没有 appTheme）：按系统深浅色
-    let systemMode = '';
-    try {
-      systemMode = AppStorage.get<string>('motrix.systemColorMode') ?? '';
-    } catch (error) {
-      systemMode = '';
-    }
-    return systemMode === 'dark' ? ICON_COLOR_LIGHT : ICON_COLOR_DARK;
-  }
-
   private static normalizeIconColor(raw: string | undefined): string {
     if (raw === ICON_COLOR_LIGHT || raw === ICON_COLOR_DARK || raw === ICON_COLOR_COLORFUL) {
       return raw;
@@ -459,7 +427,7 @@ export class SystemTray {
         return;
       }
     }
-    const next = this.resolveIconColor(snapshot);
+    const next = SystemTray.normalizeIconColor(snapshot.trayIconColor);
     if (next === this.appliedIconColor) {
       return;
     }
